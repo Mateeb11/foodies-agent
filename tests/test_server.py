@@ -40,8 +40,11 @@ def client(monkeypatch):
     async def users():
         return []
 
+    async def overview():
+        return {"users_total": 5, "revenue": Decimal("1301.00"), "avg_rating": 4.4, "recent": []}
+
     fake = NS(settings=NS(key_status=key_status, update=update), orders=NS(get=get_order), menu=NS(cards=cards),
-              conversations=NS(start=start), admin=NS(users=users))
+              conversations=NS(start=start), admin=NS(users=users, overview=overview))
 
     async def facade(user):
         return fake
@@ -66,6 +69,16 @@ def test_admin_routes_reject_users(client):
     c, role, _ = client
     r = c.get("/admin/users")
     assert r.status_code == 403 and r.json()["error"]["code"] == "not_allowed"
+
+
+def test_admin_overview_is_admin_only(client):
+    c, role, _ = client
+    r = c.get("/admin/overview")
+    assert r.status_code == 403 and r.json()["error"]["code"] == "not_allowed"
+    role["value"] = "admin"
+    r = c.get("/admin/overview")
+    assert r.status_code == 200
+    assert r.json() == {"users_total": 5, "revenue": 1301.0, "avg_rating": 4.4, "recent": []}  # money as a number
 
 
 def test_core_errors_map_to_http(client):

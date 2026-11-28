@@ -16,7 +16,7 @@ can take up to a minute; the app shows a "waking up" note and retries.
 | `noura@foodies.demo` | gluten-free, loves salmon |
 | `faisal@foodies.demo` / `reem@foodies.demo` | burgers and grills / sweet tooth |
 | `hana@foodies.demo`, `yousef@foodies.demo` | new users: build a profile from zero, then change your mind |
-| `admin@foodies.demo` | `/admin`: model and persona settings, conversation logs, feedback, user profiles (admins cannot chat) |
+| `admin@foodies.demo` | `/admin`: platform overview, model and persona settings, conversation logs, feedback, user profiles (admins cannot chat) |
 
 **Part 2 challenge: a portable taste profile** (memory & personalisation). Foodies is a platform, not one
 restaurant, so memory should travel: what you say, order and rate at restaurant A drives grounded, explained
@@ -67,7 +67,7 @@ kitchen status is simulated; allergen data is curated demo data. Per-layer limit
 ## How this repo works
 
 It never touches app tables itself — every read and write goes through `foodies_core` (installed from
-`git+https://github.com/Mateeb11/foodies-core@v0.1.3`). The only direct database connection is ADK's own
+`git+https://github.com/Mateeb11/foodies-core@v0.1.4`). The only direct database connection is ADK's own
 session store: `DatabaseSessionService` over asyncpg with `search_path=adk` (passed as a server setting,
 which the Supabase session pooler honours), so ADK's tables are created in schema `adk`, never `public`.
 Deleting a conversation also deletes its ADK session.
@@ -182,7 +182,7 @@ OpenRouter model by id.
 In short: `GET /health`; `/me`, `/me/memory`,
 `/restaurants`, `/menu-items`, `/conversations`, `POST /chat` (SSE: `conversation`, `tool_call`,
 `tool_result`, `restaurant`, `delta`, `message`, `error`, `done`), `/messages/{id}/feedback`, `/orders…`;
-admin: `/admin/settings`, `/admin/provider-keys/{provider}`, `/admin/models`, `/admin/conversations`,
+admin: `/admin/overview` (platform-wide numbers for the admin landing page, aggregated in core), `/admin/settings`, `/admin/provider-keys/{provider}`, `/admin/models`, `/admin/conversations`,
 `/admin/feedback/stats`, `/admin/users`, `/admin/users/{id}/summary`.
 
 Chat is for diners: `POST /chat` and `POST /conversations` return **403 `admin_cannot_chat`** for a

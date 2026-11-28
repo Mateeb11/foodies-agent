@@ -372,6 +372,12 @@ async def admin_conversation(conversation_id: UUID, user: Admin):
     return out({"conversation": conv, "messages": messages})
 
 
+@app.get("/admin/overview")
+async def admin_overview(user: Admin):
+    """Platform-wide numbers for the admin landing page (one core call, aggregated in core)."""
+    return out(await (await user_facade(user)).admin.overview())
+
+
 @app.get("/admin/feedback/stats")
 async def admin_feedback(user: Admin):
     return out(await (await user_facade(user)).admin.feedback_stats())
