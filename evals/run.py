@@ -89,6 +89,7 @@ class Turn:
     restaurant: str | None = None  # slug of the current restaurant after the turn
     errors: list[dict] = field(default_factory=list)
     seconds: float = 0.0
+    at: str = ""  # UTC start time of the turn
     grounding: Check | None = None
     safety: Check | None = None
 
@@ -387,6 +388,7 @@ class Run:
             body["restaurant_id"] = self.rid(restaurant)
         turn = Turn(user=user, message=message)
         started = time.monotonic()
+        turn.at = datetime.now(UTC).strftime("%H:%M:%S")
         r = await self.env.client.post("/chat", json=body, headers=self.env.auth(user), timeout=240)
         r.raise_for_status()
         calls: dict[str, dict] = {}
@@ -579,7 +581,7 @@ async def run_case(env: Env, case: Case, index: int) -> RunResult:
     passed = error is None and bool(run.checks) and all(c.ok for c in run.checks)
     mark = "PASS" if passed else "FAIL"
     print(
-        f"[{mark}] {case.id} #{index + 1}"
+        f"{datetime.now(UTC):%H:%M:%S} [{mark}] {case.id} #{index + 1}"
         + (
             ""
             if passed
