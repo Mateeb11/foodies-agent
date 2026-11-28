@@ -28,10 +28,10 @@ from foodies_agent.agent import (
     session_service,
     user_facade,
 )
-from foodies_agent.auth import Admin, AuthError, User, _jwks_client
+from foodies_agent.auth import Admin, AuthError, Diner, User, _jwks_client
 from foodies_agent.config import ENV
 from foodies_agent.instructions import taste_service
-from foodies_agent.model import ProviderKeyMissing
+from foodies_agent.model import ProviderKeyMissing, order_models
 from foodies_agent.summary import generate_summary
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -187,7 +187,7 @@ async def conversations(user: User):
 
 
 @app.post("/conversations")
-async def new_conversation(body: NewConversation, user: User):
+async def new_conversation(body: NewConversation, user: Diner):
     return out(await (await user_facade(user)).conversations.start(title=body.title or "New chat"))
 
 
@@ -216,7 +216,7 @@ async def delete_conversation(conversation_id: UUID, user: User):
 
 
 @app.post("/chat")
-async def post_chat(body: chat.ChatRequest, user: User):
+async def post_chat(body: chat.ChatRequest, user: Diner):
     ctx, text = await chat.prepare(body, user)
     return StreamingResponse(
         chat.stream(ctx, text),
@@ -334,7 +334,7 @@ async def delete_provider_key(provider: KeyProvider, user: Admin):
 
 
 STATIC_MODELS = {
-    "gemini": ["gemini-3.8-flash", "gemini-3.5-pro"],
+    "gemini": ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-pro"],
     "openai": ["gpt-5.5-mini", "gpt-5.5"],
     "anthropic": ["claude-sonnet-5", "claude-haiku-5"],
 }
@@ -354,8 +354,7 @@ async def admin_models(user: Admin, provider: Provider = "openrouter"):
             resp.raise_for_status()
     except httpx.HTTPError:
         return error(502, "upstream_error", "Could not load the model list.")
-    models = sorted(({"id": m["id"], "name": m.get("name", m["id"])} for m in resp.json()["data"]),
-                    key=lambda m: m["id"])
+    models = order_models([{"id": m["id"], "name": m.get("name", m["id"])} for m in resp.json()["data"]])
     _models_cache[provider] = (time.monotonic(), models)
     return models
 

@@ -12,6 +12,12 @@ from typing import Any
 
 from google.adk.models.lite_llm import LiteLlm
 
+# Listed first in the admin model picker for OpenRouter, with friendly labels.
+FEATURED_OPENROUTER_MODELS = [
+    {"id": "google/gemini-3.5-flash-lite", "name": "Gemini Flash-Lite (latest)"},
+    {"id": "google/gemini-3.8-flash", "name": "Gemini Flash (latest)"},
+]
+
 PREFIX = {"openrouter": "openrouter", "gemini": "gemini", "openai": "openai", "anthropic": "anthropic"}
 DEFAULT_THINKING_BUDGET = 1024
 
@@ -22,7 +28,7 @@ class ProviderKeyMissing(Exception):
 
 @dataclass(frozen=True)
 class ModelSpec:
-    model: str                    # LiteLLM model string, e.g. "openrouter/google/gemini-3.8-flash"
+    model: str                    # LiteLLM model string, e.g. "openrouter/google/gemini-3.5-flash-lite"
     api_key: str
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -59,6 +65,13 @@ async def resolve(
     if not key:
         raise ProviderKeyMissing(f"No API key configured for {provider}.")
     return ModelSpec(model=f"{PREFIX[provider]}/{settings.model}", api_key=key, extra=model_extras(settings))
+
+
+def order_models(models: list[dict]) -> list[dict]:
+    """Featured models first (friendly labels), then the rest sorted by id."""
+    featured = {m["id"] for m in FEATURED_OPENROUTER_MODELS}
+    rest = sorted((m for m in models if m["id"] not in featured), key=lambda m: m["id"])
+    return [*FEATURED_OPENROUTER_MODELS, *rest]
 
 
 def build_model(spec: ModelSpec) -> LiteLlm:

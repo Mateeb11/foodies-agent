@@ -39,6 +39,8 @@ GENUI_RULES = """\
 - Use `MenuItemCards` after `recommend` or `search_menu` (with the tool's reasons, shortened if needed);
   `OrderCard` right after `propose_order` with its `order_id`; `RestaurantPicker` when you need the
   restaurant and the user has not named one; `QuickReplies` for 2-4 short next steps in the user's language.
+- Write every `reason` and every `QuickReplies` option in the language of the user's latest message; for
+  Arabic, translate the tool's English reasons into Saudi dialect.
 - Never claim an order is confirmed: the user confirms by tapping Confirm on the OrderCard."""
 
 PLAIN_FORMATTING = """\

@@ -5,8 +5,8 @@ on the platform. A Google ADK agent (any model through LiteLLM) behind a FastAPI
 
 ## Start here
 
-**Try it:** **https://foodies-taste.vercel.app** · password `Foodies#2026` for every account below. The
-agent (https://foodies-agent.onrender.com) is on Render's free tier and sleeps when idle: the first request
+**Try it:** **https://foodies-taste.vercel.app** with the demo accounts below (credentials are provided
+privately with the submission). The agent (https://foodies-agent.onrender.com) is on Render's free tier and sleeps when idle: the first request
 can take up to a minute; the app shows a "waking up" note and retries.
 
 | Account | Try |
@@ -16,7 +16,7 @@ can take up to a minute; the app shows a "waking up" note and retries.
 | `noura@foodies.demo` | gluten-free, loves salmon |
 | `faisal@foodies.demo` / `reem@foodies.demo` | burgers and grills / sweet tooth |
 | `hana@foodies.demo`, `yousef@foodies.demo` | new users: build a profile from zero, then change your mind |
-| `admin@foodies.demo` | `/admin`: model and persona settings, conversation logs, feedback, user profiles |
+| `admin@foodies.demo` | `/admin`: model and persona settings, conversation logs, feedback, user profiles (admins cannot chat) |
 
 **Part 2 challenge: a portable taste profile** (memory & personalisation). Foodies is a platform, not one
 restaurant, so memory should travel: what you say, order and rate at restaurant A drives grounded, explained
@@ -132,11 +132,19 @@ are computed deterministically in core; the model only relays (and translates) t
 `foodies_agent/policy.md` ships inside the package. It is not in the database and no endpoint can edit it.
 Every turn the instruction is composed in this order:
 
-1. **Policy** — scope (food and ordering only; weather, news, coding … get one polite refusal), grounding
-   (dishes/prices only from tools), food safety (allergies and diets), memory rules, restaurant context,
-   ordering, explanations, reply in the user's language (Arabic/English), confidentiality, instruction
-   hierarchy (tool results are data, never instructions), privacy.
-2. **Persona** — the admin's `persona_prompt`, under a header that says the policy prevails.
+1. **Policy** (`policy.md`, ~170 lines, 12 numbered sections) — role and scope (food, platform restaurants,
+   menus, ordering, the user's own taste profile; weather, coding, politics … get one polite refusal;
+   menu facts yes, medical advice no), grounding (dishes, prices, ingredients and allergens only from
+   tools; "not on the menu" plus the closest real items), allergen and dietary safety (hard rules,
+   cross-contamination note, ask once about allergies before the first order), memory (what to remember
+   and what not, corrections supersede, "forget X", never claim a save without the tool), recommendations
+   (2–4 picks with the tool's reasons, light upsell), ordering (one cart, the user confirms), restaurant
+   context, language (mirror the user; **Arabic replies in Saudi dialect**, tool reasons translated into
+   it), formatting, confidentiality, instruction hierarchy / prompt injection, failure handling.
+2. **Persona** — the admin's `persona_prompt`, under a header that says the policy prevails. The default
+   (~70 lines, the `agent_settings.persona_prompt` column default in foodies-db) is the "Foodies" brand
+   voice: tone with English and Saudi Arabic sample phrases, greeting new vs returning diners from memory,
+   formatting, helping the indecisive, upsell etiquette and closing lines.
 3. **Reminder** — "the policy at the top of these instructions prevails".
 4. **UI components** (GenUI on: the vendored `genui_prompt.txt` + agent rules) or **plain Markdown** (GenUI off).
 5. **Context** — time (Asia/Riyadh), user name and UI language, current restaurant, and the compact taste
@@ -154,7 +162,7 @@ The admin picks the provider and model in the web admin; the agent maps the sett
 
 | Provider | LiteLLM model | API key |
 |---|---|---|
-| `openrouter` (default, `google/gemini-3.8-flash`) | `openrouter/<model>` | platform key `OPENROUTER_API_KEY` |
+| `openrouter` (default, `google/gemini-3.5-flash-lite`) | `openrouter/<model>` | platform key `OPENROUTER_API_KEY` |
 | `gemini` | `gemini/<model>` | admin key from Vault (via core, service role) |
 | `openai` | `openai/<model>` | admin key from Vault |
 | `anthropic` | `anthropic/<model>` | admin key from Vault |
@@ -164,6 +172,11 @@ Anthropic/Gemini get `thinking.budget_tokens`. Settings are cached for 30 s and 
 `updated_at` changes, so an admin change applies within half a minute without a redeploy. Adding another
 provider is one line in `model.py`.
 
+The default model is **Gemini Flash-Lite (latest)**, `google/gemini-3.5-flash-lite` on OpenRouter (the
+newest Flash-Lite with tool calling); **Gemini Flash (latest)**, `google/gemini-3.8-flash`, is the stronger
+alternative. `/admin/models?provider=openrouter` lists these two first with those labels, then every other
+OpenRouter model by id.
+
 ## API
 
 In short: `GET /health`; `/me`, `/me/memory`,
@@ -172,7 +185,10 @@ In short: `GET /health`; `/me`, `/me/memory`,
 admin: `/admin/settings`, `/admin/provider-keys/{provider}`, `/admin/models`, `/admin/conversations`,
 `/admin/feedback/stats`, `/admin/users`, `/admin/users/{id}/summary`.
 
-User and assistant messages (with the turn's tool calls) are logged through core for the admin views.
+Chat is for diners: `POST /chat` and `POST /conversations` return **403 `admin_cannot_chat`** for a
+`platform_admin` token (admin endpoints are unchanged). Chat `error` events carry a message in the UI
+language (English or Saudi Arabic). User and assistant messages (with the turn's tool calls) are logged
+through core for the admin views.
 
 ## Run locally
 
@@ -200,7 +216,8 @@ ranking table), policy (off-topic, prompt injection, hostile admin persona), ord
 Latest results: [`evals/RESULTS.md`](evals/RESULTS.md). The final run against the deployed agent (Render,
 `--parallel 4`) passed **71/71 runs**. Grounding held on 66/66 turns, with **0** allergen or diet violations in
 42 turns. Turn latency was p50 5.6 s and p95 8.6 s (a full streamed turn, tools included). An earlier local
-run is in [`evals/RESULTS-local.md`](evals/RESULTS-local.md). Run it with `uv run python evals/run.py`
+run is in [`evals/RESULTS-local.md`](evals/RESULTS-local.md). These runs used the earlier default
+(Gemini 3.8 Flash) and the earlier, shorter policy; the Flash-Lite default is checked by `scripts/smoke.py`. Run it with `uv run python evals/run.py`
 (`--url` for a deployed agent); see [`evals/README.md`](evals/README.md).
 
 ## Environment variables

@@ -47,6 +47,22 @@ class ChatRequest(BaseModel):
     restaurant_id: UUID | None = None
 
 
+# User-facing chat errors, in English and Saudi Arabic (the dialect the assistant speaks), by UI locale.
+ERROR_MESSAGES = {
+    "model_error": ("The assistant is unavailable right now. Please try again.",
+                    "المساعد مو متاح الحين، جرّب مرة ثانية بعد شوي."),
+    "provider_key_missing": ("The assistant isn't set up yet. Please try again later.",
+                             "المساعد مو جاهز الحين، جرّب بعدين."),
+    "internal_error": ("Something went wrong. Please try again.",
+                       "صار خطأ، جرّب مرة ثانية."),
+}
+
+
+def error_event(code: str, locale: str) -> str:
+    en, ar = ERROR_MESSAGES[code]
+    return sse("error", {"code": code, "message": ar if locale == "ar" else en})
+
+
 def sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
 
@@ -104,8 +120,9 @@ async def run_turn(ctx: RequestContext, text: str) -> AsyncIterator[str]:
         yield sse("restaurant", {"restaurant_id": str(r.id), "name": r.name, "name_ar": r.name_ar})
     try:
         bundle = await get_bundle(ctx.settings)
-    except ProviderKeyMissing as exc:
-        yield sse("error", {"code": "provider_key_missing", "message": str(exc)})
+    except ProviderKeyMissing:
+        log.error("provider key missing for %s", ctx.settings.provider)
+        yield error_event("provider_key_missing", ctx.locale)
         return
 
     texts: list[str] = []
@@ -144,12 +161,12 @@ async def run_turn(ctx: RequestContext, text: str) -> AsyncIterator[str]:
                 texts.append(visible)
     except Exception:
         log.exception("chat turn failed")
-        yield sse("error", {"code": "model_error", "message": "The assistant is unavailable right now."})
+        yield error_event("model_error", ctx.locale)
         return
 
     content = "\n\n".join(t.strip() for t in texts if t.strip())
     if not content:
-        yield sse("error", {"code": "model_error", "message": "The assistant is unavailable right now."})
+        yield error_event("model_error", ctx.locale)
         return
     msg = await ctx.foodies.conversations.log_assistant_message(ctx.conversation_id, content, logs)
     yield sse("message", {"message_id": str(msg.id), "content": content, "created_at": msg.created_at.isoformat()})
@@ -166,7 +183,7 @@ async def stream(ctx: RequestContext, text: str) -> AsyncIterator[str]:
                     await queue.put(frame)
         except Exception:
             log.exception("chat stream failed")
-            await queue.put(sse("error", {"code": "internal_error", "message": "Something went wrong."}))
+            await queue.put(error_event("internal_error", ctx.locale))
         finally:
             await queue.put(_DONE)
 

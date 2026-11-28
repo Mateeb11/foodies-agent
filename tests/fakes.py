@@ -19,7 +19,7 @@ class NotFound(Exception):
 
 
 def settings(**kw):
-    base = dict(provider="openrouter", model="google/gemini-3.8-flash", reasoning_effort=None,
+    base = dict(provider="openrouter", model="google/gemini-3.5-flash-lite", reasoning_effort=None,
                 thinking_enabled=False, thinking_budget=None, genui_enabled=False,
                 persona_prompt="You are warm and concise.", updated_at=datetime(2026, 11, 28, tzinfo=UTC))
     base.update(kw)

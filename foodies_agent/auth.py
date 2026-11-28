@@ -54,5 +54,13 @@ async def admin_user(user: Annotated[CurrentUser, Depends(current_user)]) -> Cur
     return user
 
 
+async def diner_user(user: Annotated[CurrentUser, Depends(current_user)]) -> CurrentUser:
+    """Chat is for diners: the platform admin manages the agent but does not order food."""
+    if user.role == "admin":
+        raise AuthError(403, "admin_cannot_chat", "Admin accounts cannot chat. Sign in with a diner account.")
+    return user
+
+
 User = Annotated[CurrentUser, Depends(current_user)]
 Admin = Annotated[CurrentUser, Depends(admin_user)]
+Diner = Annotated[CurrentUser, Depends(diner_user)]

@@ -12,7 +12,7 @@ def keys(**stored):
 
 async def test_openrouter_uses_platform_key():
     spec = await resolve(settings(), keys(), "platform-key")
-    assert spec.model == "openrouter/google/gemini-3.8-flash"
+    assert spec.model == "openrouter/google/gemini-3.5-flash-lite"
     assert spec.api_key == "platform-key" and spec.extra == {}
 
 
@@ -59,6 +59,6 @@ def test_thinking_disabled_sends_nothing_extra():
 async def test_build_model_carries_key_and_extras():
     spec = await resolve(settings(reasoning_effort="medium"), keys(), "platform-key")
     llm = build_model(spec)
-    assert llm.model == "openrouter/google/gemini-3.8-flash"
+    assert llm.model == "openrouter/google/gemini-3.5-flash-lite"
     assert llm._additional_args["api_key"] == "platform-key"
     assert llm._additional_args["reasoning_effort"] == "medium"
