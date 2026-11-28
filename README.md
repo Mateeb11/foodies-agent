@@ -152,9 +152,11 @@ covers grounding, allergen safety, preference gathering, memory across conversat
 preferences, isolation between users, cross-restaurant recommendations (with a profile vs cold-start
 ranking table), policy (off-topic, prompt injection, hostile admin persona), ordering and Arabic.
 
-Latest results: [`evals/RESULTS.md`](evals/RESULTS.md). The last full run passed 69/71 runs (the 2
-failures were eval-harness issues, since fixed). Grounding held on 66/66 turns, with 0 allergen or diet
-violations in 42 turns. Run it with `uv run python evals/run.py`; see [`evals/README.md`](evals/README.md).
+Latest results: [`evals/RESULTS.md`](evals/RESULTS.md). The final run against the deployed agent (Render,
+`--parallel 4`) passed **71/71 runs**. Grounding held on 66/66 turns, with **0** allergen or diet violations in
+42 turns. Turn latency was p50 5.6 s and p95 8.6 s (a full streamed turn, tools included). An earlier local
+run is in [`evals/RESULTS-local.md`](evals/RESULTS-local.md). Run it with `uv run python evals/run.py`
+(`--url` for a deployed agent); see [`evals/README.md`](evals/README.md).
 
 ## Environment variables
 

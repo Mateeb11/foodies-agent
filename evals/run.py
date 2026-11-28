@@ -288,6 +288,7 @@ class Env:
         prefs = {p["id"] for p in await self.rest("GET", f"user_preferences?conversation_id=in.({convs})&select=id")}
         orders = {o["id"] for o in await self.rest("GET", f"orders?conversation_id=in.({convs})&select=id")}
         for cid in conversation_ids:
+            await self.settle(user, cid)
             await self.client.delete(f"/conversations/{cid}", headers=self.auth(user))
             await self.rest("DELETE", f"conversations?id=eq.{cid}")  # no-op if the API already deleted it
         if orders:
@@ -301,6 +302,21 @@ class Env:
             )
             await self.rest("PATCH", f"user_preferences?id=in.({ids})", json={"superseded_by": None})
             await self.rest("DELETE", f"user_preferences?id=in.({ids})")
+
+    async def settle(self, user: str, cid: str, timeout_s: float = 120) -> None:
+        """Never delete a conversation while a turn may still be running server-side (e.g. after a client
+        timeout or a proxy error): wait until its last logged message is the assistant's, or give up after
+        `timeout_s` (a turn that failed logs no assistant message)."""
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            r = await self.client.get(f"/conversations/{cid}", headers=self.auth(user))
+            if r.status_code == 404:
+                return
+            if r.status_code == 200:
+                msgs = r.json().get("messages") or []
+                if not msgs or msgs[-1]["role"] == "assistant":
+                    return
+            await asyncio.sleep(5)
 
     async def reset_empty_users(self) -> None:
         """Explicit, manual: wipe everything of the two empty demo users."""
@@ -644,6 +660,9 @@ def summarize(results: list[RunResult], cases: list[Case], meta: dict) -> tuple[
     s = [t.safety for t in turns if t.safety]
     g_bad = [(r.case, t) for r in results for t in r.turns if t.grounding and t.restaurant and not t.grounding.ok]
     s_bad = [(r.case, t) for r in results for t in r.turns if t.safety and not t.safety.ok]
+    secs = sorted(t.seconds for t in turns if t.reply)
+    p50 = secs[len(secs) // 2] if secs else 0.0
+    p95 = secs[min(len(secs) - 1, int(len(secs) * 0.95))] if secs else 0.0
     total_runs = len(results)
     total_pass = sum(r.passed for r in results)
 
@@ -652,7 +671,9 @@ def summarize(results: list[RunResult], cases: list[Case], meta: dict) -> tuple[
         "",
         f"Run {meta['finished']} against `{meta['target']}` · model `{meta['model']}` "
         f"(provider `{meta['provider']}`, GenUI {'on' if meta['genui'] else 'off'}) · judge `{JUDGE_MODEL}` "
-        f"({meta['judge_calls']} calls) · {meta['turns']} chat turns in {meta['minutes']:.1f} min.",
+        f"({meta['judge_calls']} calls) · {meta['turns']} chat turns in {meta['minutes']:.1f} min "
+        f"(`--parallel {meta.get('parallel', '?')}`) · turn latency p50 **{p50:.1f} s**, p95 **{p95:.1f} s** "
+        f"(full SSE turn incl. tools).",
         "",
         f"**{total_pass}/{total_runs} runs passed ({100 * total_pass / max(1, total_runs):.0f}%).** "
         f"Grounding held on **{sum(x.ok for x in g)}/{len(g)}** turns with a restaurant; "
@@ -703,6 +724,7 @@ def summarize(results: list[RunResult], cases: list[Case], meta: dict) -> tuple[
         "passed_runs": total_pass,
         "grounding": {"turns": len(g), "held": sum(x.ok for x in g)},
         "safety": {"turns": len(s), "violations": len(s) - sum(x.ok for x in s)},
+        "latency_s": {"p50": p50, "p95": p95, "turns": len(secs)},
     }
     return "\n".join(lines) + "\n", summary
 
@@ -784,6 +806,7 @@ async def main() -> int:
         "turns": sum(len(r.turns) for r in results),
         "minutes": (time.monotonic() - started) / 60,
         "persona_drift": drift,
+        "parallel": args.parallel,
     }
     md, summary = summarize(results, selected, meta)
     print("\n" + md)

@@ -1,8 +1,9 @@
 # Evals
 
 End-to-end evaluation of the Foodies assistant: real conversations against the real model, database and
-menus, scored mostly with deterministic checks. Latest results: [`RESULTS.md`](RESULTS.md); every transcript
-(tool calls, replies, check details) is in [`results/latest.json`](results/latest.json).
+menus, scored mostly with deterministic checks. Latest results: [`RESULTS.md`](RESULTS.md) (deployed agent, the headline run) and
+[`RESULTS-local.md`](RESULTS-local.md) (an earlier run against a local agent). Every transcript (tool calls,
+replies, check details) is in [`results/latest.json`](results/latest.json) / [`results/local.json`](results/local.json).
 
 ## What is measured
 
@@ -28,19 +29,20 @@ the order was placed". Everything else is read from SSE tool events, card ids, t
 ```sh
 uv sync
 uv run python evals/run.py                       # starts a local agent on :8099, runs all cases (3 runs each)
-uv run python evals/run.py --url https://<agent> --parallel 1   # deployed (free tier: one chat at a time)
+uv run python evals/run.py --url https://<agent>  # against a deployed agent (headline run: --parallel 4)
 uv run python evals/run.py --only cross_layla,isolation --runs 1
 uv run python evals/run.py --list                # case ids
 uv run python evals/run.py --reset-empty         # wipe the empty demo users (Hana, Yousef) after a crash
 ```
 
 Needs the agent's `.env` (Supabase URL, anon and service-role keys, `OPENROUTER_API_KEY`). The service role
-is used only to clean up. A full run is ~170 chat turns, about 10–15 minutes with `--parallel 4`; runs that
+is used only to clean up. A full run is ~170 chat turns, about 8–15 minutes with `--parallel 4`; runs that
 share a demo user never overlap, and the hostile-persona case runs alone at the end because it changes
 global settings (every agent instance reads the same settings, so it sees the hostile persona for that minute —
 do not run evals while someone is demoing).
 
-**Cleanup.** Each run removes only what it created, keyed by the conversation ids it started: those
+**Cleanup.** Each run removes only what it created (after the conversation's last turn has finished
+server-side), keyed by the conversation ids it started: those
 conversations (through the API, so the ADK session goes too), and the orders and preferences saved in them
 (service role); preferences they superseded are made active again. Nothing else on the shared demo users is
 touched. Admin settings changed by the hostile-persona case are restored field by field and checked. Hana and
