@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 from collections.abc import AsyncIterator
 from typing import Any, Literal
 from uuid import UUID
@@ -109,6 +110,35 @@ async def prepare(req: ChatRequest, user: CurrentUser) -> tuple[RequestContext, 
     return ctx, model_message(req, picked)
 
 
+UI_FENCE = "```openui-lang"
+ORDER_CARD = re.compile(r'OrderCard\(\s*"([^"]*)"')
+FIX_ORDER_CARD = ("[Check: the order card in your last reply has no real order behind it. Call propose_order "
+                  "with every item the user asked for, then reply again with the card for the returned order_id.]")
+
+
+async def unknown_order_ids(ctx: RequestContext, content: str) -> list[str]:
+    """OrderCard ids in a reply that are not one of the user's orders (e.g. invented by the model)."""
+    unknown = []
+    for order_id in ORDER_CARD.findall(content):
+        try:
+            await ctx.foodies.orders.get(UUID(order_id))
+        except Exception:
+            unknown.append(order_id)
+    return unknown
+
+
+def final_content(texts: list[str]) -> str:
+    """Join the turn's text segments into the logged reply.
+
+    The model sometimes writes a whole reply, UI block included, next to its tool calls and then the real
+    reply after the results (e.g. an OrderCard with a placeholder id, then one with the draft's id). Only the
+    last reply with a UI block is kept, so the user never sees the answer twice; short preambles stay.
+    """
+    texts = [t.strip() for t in texts if t.strip()]
+    last_ui = max((i for i, t in enumerate(texts) if UI_FENCE in t), default=-1)
+    return "\n\n".join(t for i, t in enumerate(texts) if i >= last_ui or UI_FENCE not in t)
+
+
 async def run_turn(ctx: RequestContext, text: str) -> AsyncIterator[str]:
     """Produce the SSE frames for one turn (without pings)."""
     from foodies_core.models import ToolCallLog
@@ -129,42 +159,50 @@ async def run_turn(ctx: RequestContext, text: str) -> AsyncIterator[str]:
     logs: list[Any] = []
     calls: dict[str, tuple[str, dict]] = {}
     restaurant_id = ctx.current_restaurant.id if ctx.current_restaurant else None
+    message = text
     try:
-        async for event in bundle.runner.run_async(
-            user_id=str(ctx.user.id),
-            session_id=str(ctx.conversation_id),
-            new_message=types.Content(role="user", parts=[types.Part(text=text)]),
-            run_config=RunConfig(streaming_mode=StreamingMode.SSE),
-        ):
-            if event.error_code:
-                raise RuntimeError(f"model error {event.error_code}: {event.error_message}")
-            parts = (event.content.parts if event.content else None) or []
-            visible = "".join(p.text for p in parts if p.text and not p.thought)
-            if event.partial:
-                if visible:
-                    yield sse("delta", {"text": visible})
+        for attempt in range(2):
+            texts.clear()
+            async for event in bundle.runner.run_async(
+                user_id=str(ctx.user.id),
+                session_id=str(ctx.conversation_id),
+                new_message=types.Content(role="user", parts=[types.Part(text=message)]),
+                run_config=RunConfig(streaming_mode=StreamingMode.SSE),
+            ):
+                if event.error_code:
+                    raise RuntimeError(f"model error {event.error_code}: {event.error_message}")
+                parts = (event.content.parts if event.content else None) or []
+                visible = "".join(p.text for p in parts if p.text and not p.thought)
+                if event.partial:
+                    if visible:
+                        yield sse("delta", {"text": visible})
+                    continue
+                for fc in event.get_function_calls():
+                    calls[fc.id] = (fc.name, dict(fc.args or {}))
+                    yield sse("tool_call", {"id": fc.id, "name": fc.name, "args": fc.args or {}})
+                for fr in event.get_function_responses():
+                    result = dict(fr.response or {})
+                    ok, summary = bool(result.get("ok")), summarize(fr.name, result)
+                    name, args = calls.get(fr.id, (fr.name, {}))
+                    logs.append(ToolCallLog(name=name, args=args, ok=ok, summary=summary))
+                    yield sse("tool_result", {"id": fr.id, "name": fr.name, "ok": ok, "summary": summary})
+                    r = ctx.current_restaurant
+                    if r is not None and r.id != restaurant_id:
+                        restaurant_id = r.id
+                        yield sse("restaurant", {"restaurant_id": str(r.id), "name": r.name, "name_ar": r.name_ar})
+                if visible and event.author == "foodies":
+                    texts.append(visible)
+            # An order card must show a real order; if the model invented one, ask it once to build the cart.
+            if attempt == 0 and await unknown_order_ids(ctx, final_content(texts)):
+                message = FIX_ORDER_CARD
                 continue
-            for fc in event.get_function_calls():
-                calls[fc.id] = (fc.name, dict(fc.args or {}))
-                yield sse("tool_call", {"id": fc.id, "name": fc.name, "args": fc.args or {}})
-            for fr in event.get_function_responses():
-                result = dict(fr.response or {})
-                ok, summary = bool(result.get("ok")), summarize(fr.name, result)
-                name, args = calls.get(fr.id, (fr.name, {}))
-                logs.append(ToolCallLog(name=name, args=args, ok=ok, summary=summary))
-                yield sse("tool_result", {"id": fr.id, "name": fr.name, "ok": ok, "summary": summary})
-                r = ctx.current_restaurant
-                if r is not None and r.id != restaurant_id:
-                    restaurant_id = r.id
-                    yield sse("restaurant", {"restaurant_id": str(r.id), "name": r.name, "name_ar": r.name_ar})
-            if visible and event.author == "foodies":
-                texts.append(visible)
+            break
     except Exception:
         log.exception("chat turn failed")
         yield error_event("model_error", ctx.locale)
         return
 
-    content = "\n\n".join(t.strip() for t in texts if t.strip())
+    content = final_content(texts)
     if not content:
         yield error_event("model_error", ctx.locale)
         return

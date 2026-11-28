@@ -14,6 +14,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+from foodies_core.scoring import hard_filter
 from pydantic import BaseModel, Field
 
 from foodies_agent.context import RequestContext, get_context
@@ -188,7 +189,8 @@ async def search_menu(
     restaurant: str | None = None,
 ) -> dict:
     """Search the current restaurant's menu. Items that conflict with the user's allergies, diet or strong
-    dislikes are already removed.
+    dislikes are removed from `items` and listed in `hidden` with the reason: those dishes ARE on the menu,
+    so say they were left out and why (e.g. "it contains peanuts"), never that the restaurant lacks them.
 
     Args:
         query: words to match (dish, ingredient, style); empty lists everything.
@@ -205,10 +207,12 @@ async def search_menu(
     items = await ctx.foodies.menu.search(
         restaurant.id, query=query, category=category,
         max_price=Decimal(str(max_price)) if max_price is not None else None,
-        vegetarian_only=vegetarian_only, constraints=constraints,
+        vegetarian_only=vegetarian_only, constraints=None,
     )
+    items, hidden = hard_filter(items, constraints)
     return {
         "restaurant": restaurant.name,
+        "hidden": [_hidden_view(h) for h in hidden],
         "items": [
             {"id": str(i.id), "name": i.name, "category": i.category, "price": _num(i.price),
              "spice_level": i.spice_level, "is_vegetarian": i.is_vegetarian, "allergens": list(i.allergens),
@@ -432,6 +436,9 @@ def summarize(name: str, result: dict) -> str:
         text = f"You are at {inside['name']}" if inside else f"{len(result.get('nearby', []))} restaurants nearby"
     elif name == "search_menu":
         text = f"{len(result.get('items', []))} menu item(s) found"
+        hidden = sum(int(h.get("count") or 0) for h in result.get("hidden", []))
+        if hidden:
+            text += f", {hidden} hidden for your safety/diet"
     elif name == "get_menu_item":
         text = f"Looked up {result['item']['name']}"
     elif name == "recommend":

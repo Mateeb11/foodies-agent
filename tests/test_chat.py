@@ -133,3 +133,50 @@ async def test_a_picked_restaurant_is_announced_before_the_model_runs(monkeypatc
 
 async def _async(value):
     return value
+
+
+def test_final_content_keeps_only_the_last_reply_with_a_ui_block():
+    draft = 'Any allergies?\n\n```openui-lang\nroot = Reply([OrderCard("draft_order_id")])\n```'
+    final = 'Any allergies?\n\n```openui-lang\nroot = Reply([OrderCard("5ae065e6")])\n```'
+    assert chat.final_content([draft, final]) == final
+    assert chat.final_content(["Looking it up.", "Here you go."]) == "Looking it up.\n\nHere you go."
+    assert chat.final_content(["Looking it up.", "  ", final]) == "Looking it up.\n\n" + final
+
+
+async def test_an_invented_order_card_makes_the_model_build_the_order(monkeypatch):
+    ctx = make_ctx()
+    real = uuid4()
+    logged = {}
+
+    async def get(order_id):
+        if order_id != real:
+            raise LookupError("not found")
+        return NS(id=real)
+
+    async def log_assistant_message(conv_id, content, tool_calls):
+        logged.update(content=content)
+        return NS(id=uuid4(), created_at=datetime(2026, 11, 28, tzinfo=UTC))
+
+    ctx.foodies.orders.get = get
+    ctx.foodies.conversations.log_assistant_message = log_assistant_message
+    seen = []
+
+    def reply(text):
+        part = types.Part(text=text)
+        return NS(error_code=None, partial=False, author="foodies", content=types.Content(parts=[part]),
+                  get_function_calls=lambda: [], get_function_responses=lambda: [])
+
+    class Runner_:
+        async def run_async(self, new_message, **kw):
+            seen.append(new_message.parts[0].text)
+            order_id = "..." if len(seen) == 1 else real
+            yield reply(f'Here you go.\n\n```openui-lang\nroot = Reply([OrderCard("{order_id}")])\n```')
+
+    async def fake_bundle(_settings):
+        return agent_mod.AgentBundle(runner=Runner_(), spec=None, genui_on=True)
+
+    monkeypatch.setattr(chat, "get_bundle", fake_bundle)
+    frames = [f async for f in chat.stream(ctx, "Chickpea bowl and a juice")]
+    assert seen == ["Chickpea bowl and a juice", chat.FIX_ORDER_CARD]
+    assert f'OrderCard("{real}")' in logged["content"] and '"..."' not in logged["content"]
+    assert frames[-1].startswith("event: done")

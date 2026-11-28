@@ -7,6 +7,8 @@ from decimal import Decimal
 from types import SimpleNamespace as NS
 from uuid import UUID, uuid4
 
+from foodies_core.models import Constraints
+
 from foodies_agent.context import CurrentUser, RequestContext
 
 SPICE_ROUTE = NS(id=uuid4(), name="Spice Route", name_ar="سبايس روت", cuisine="indian", district="Olaya")
@@ -79,13 +81,16 @@ class Preferences:
         return NS(preference=new, previous=old)
 
     async def constraints(self):
-        return NS(allergens={"peanut"})
+        return Constraints(allergens={"peanut"})
 
 
 class Menu:
     async def search(self, restaurant_id, **kw):
-        return [NS(id=uuid4(), name=f"Dish {n}", category="main", price=Decimal("30.5"), spice_level=1,
-                   is_vegetarian=True, allergens=[], description="x" * 300) for n in range(20)]
+        dishes = [NS(id=uuid4(), name=f"Dish {n}", category="main", price=Decimal("30.5"), spice_level=1,
+                     is_vegetarian=True, is_vegan=False, is_available=True, allergens=[], ingredients=[], tags=[],
+                     dish_family="curry", description="x" * 300) for n in range(20)]
+        dishes[0].name, dishes[0].allergens = "Peanut Chaat", ["peanut"]
+        return dishes
 
 
 class Orders:

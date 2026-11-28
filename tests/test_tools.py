@@ -56,8 +56,16 @@ async def test_recommend_is_compact_and_keeps_reason():
 async def test_search_menu_caps_results_and_descriptions():
     set_context(make_ctx(current=TANDOOR))
     res = await tools.search_menu(query="")
-    assert len(res["items"]) == tools.MAX_MENU_RESULTS and res["more"] == 8
+    assert len(res["items"]) == tools.MAX_MENU_RESULTS and res["more"] == 7
     assert all(len(i["description"]) <= 110 for i in res["items"])
+
+
+async def test_search_menu_reports_items_hidden_for_allergies():
+    set_context(make_ctx(current=TANDOOR))
+    res = await tools.search_menu(query="peanut")
+    assert "Peanut Chaat" not in [i["name"] for i in res["items"]]
+    assert res["hidden"] == [{"reason": "contains peanut", "count": 1, "names": ["Peanut Chaat"]}]
+    assert tools.summarize("search_menu", res).endswith("1 hidden for your safety/diet")
 
 
 async def test_remember_preference_reports_supersede():
