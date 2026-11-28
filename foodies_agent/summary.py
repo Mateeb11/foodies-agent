@@ -14,8 +14,16 @@ SYSTEM = (
     "Output only the bullets: no title, preamble or closing line. "
     "Lead with active stated preferences and allergies, then learned taste signals, then changes over time. "
     "Spice signals that come from sides or drinks are low weight; never let them contradict an active "
-    "stated spice preference. Facts only from the data."
+    "stated spice preference. Spice levels: 0 no heat, 1 mild, 2 medium, 3 hot. Facts only from the data."
 )
+SPICE_LABELS = {"0": "no heat", "1": "mild", "2": "medium", "3": "hot"}
+
+
+def _value(p: Any) -> str:
+    if not p.value:
+        return ""
+    label = SPICE_LABELS.get(p.value) if p.kind == "spice" else None
+    return f" = {p.value}" + (f" ({label})" if label else "")
 
 
 def profile_text(detail: Any) -> str:
@@ -24,11 +32,11 @@ def profile_text(detail: Any) -> str:
     active = [p for p in detail.preferences if p.status == "active"]
     older = [p for p in detail.preferences if p.status != "active"]
     for p in active:
-        lines.append(f"- {p.kind} {p.subject}{' = ' + p.value if p.value else ''} (strength {p.strength}, "
+        lines.append(f"- {p.kind} {p.subject}{_value(p)} (strength {p.strength}, "
                      f"{p.source}, since {p.created_at:%Y-%m-%d})")
     lines += ["", "Earlier (superseded or retracted):"]
     for p in older:
-        lines.append(f"- {p.kind} {p.subject}{' = ' + p.value if p.value else ''} ({p.status}, "
+        lines.append(f"- {p.kind} {p.subject}{_value(p)} ({p.status}, "
                      f"{p.created_at:%Y-%m-%d})")
     lines += ["", "Top taste signals:"]
     for a in detail.affinities[:10]:
