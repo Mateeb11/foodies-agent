@@ -3,8 +3,11 @@
 The **Foodies** assistant: an AI food-ordering agent that remembers a diner's taste across every restaurant
 on the platform. A Google ADK agent (any model through LiteLLM) behind a FastAPI HTTP + SSE API.
 
-It never touches app tables itself — every read and write goes through `foodies_core` services. The only
-direct database connection is ADK's own session store (Postgres schema `adk`).
+It never touches app tables itself — every read and write goes through `foodies_core` (installed from
+`git+https://github.com/Mateeb11/foodies-core@v0.1.0`). The only direct database connection is ADK's own
+session store: `DatabaseSessionService` over asyncpg with `search_path=adk` (passed as a server setting,
+which the Supabase session pooler honours), so ADK's tables are created in schema `adk`, never `public`.
+Deleting a conversation also deletes its ADK session.
 
 ## Architecture
 
@@ -95,7 +98,7 @@ provider is one line in `model.py`.
 
 ## API
 
-The full contract is `contracts/03-agent-api.md`. In short: `GET /health`; `/me`, `/me/memory`,
+In short: `GET /health`; `/me`, `/me/memory`,
 `/restaurants`, `/menu-items`, `/conversations`, `POST /chat` (SSE: `conversation`, `tool_call`,
 `tool_result`, `restaurant`, `delta`, `message`, `error`, `done`), `/messages/{id}/feedback`, `/orders…`;
 admin: `/admin/settings`, `/admin/provider-keys/{provider}`, `/admin/models`, `/admin/conversations`,

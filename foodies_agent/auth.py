@@ -28,7 +28,8 @@ def verify_token(token: str, jwks: jwt.PyJWKClient | None = None) -> CurrentUser
     """Verify a Supabase access token and return the user it identifies. Raises AuthError."""
     try:
         key = (jwks or _jwks_client()).get_signing_key_from_jwt(token)
-        claims = jwt.decode(token, key.key, algorithms=["ES256"], audience="authenticated")
+        # Small leeway: a freshly issued token can look "not yet valid" with a few seconds of clock skew.
+        claims = jwt.decode(token, key.key, algorithms=["ES256"], audience="authenticated", leeway=30)
         app_meta = claims.get("app_metadata") or {}
         return CurrentUser(
             id=UUID(claims["sub"]),

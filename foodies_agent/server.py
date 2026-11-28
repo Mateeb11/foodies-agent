@@ -17,7 +17,7 @@ from foodies_core.errors import FoodiesError
 from pydantic import BaseModel, Field
 
 from foodies_agent import chat
-from foodies_agent.agent import invalidate_settings, user_facade
+from foodies_agent.agent import APP_NAME, invalidate_settings, session_service, user_facade
 from foodies_agent.auth import Admin, AuthError, User
 from foodies_agent.config import ENV
 from foodies_agent.instructions import taste_service
@@ -25,6 +25,8 @@ from foodies_agent.model import ProviderKeyMissing
 from foodies_agent.summary import generate_summary
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+for _noisy in ("LiteLLM", "httpx"):
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
 
 app = FastAPI(title="Foodies agent", version="0.1.0")
 app.add_middleware(
@@ -175,6 +177,10 @@ async def rename_conversation(conversation_id: UUID, body: RenameConversation, u
 @app.delete("/conversations/{conversation_id}", status_code=204)
 async def delete_conversation(conversation_id: UUID, user: User):
     await (await user_facade(user)).conversations.delete(conversation_id)
+    try:  # the ADK session (model-facing history) goes too
+        await session_service().delete_session(app_name=APP_NAME, user_id=str(user.id), session_id=str(conversation_id))
+    except Exception:
+        logging.getLogger(__name__).warning("could not delete ADK session %s", conversation_id)
     return Response(status_code=204)
 
 
