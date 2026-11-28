@@ -356,10 +356,15 @@ async def cross_layla(run: Run):
 
 
 @case(
-    "cross_noura", "Part 2: cross-restaurant", "Noura (Salmon Sashimi 5★ at Sakura Sushi) at Bella Napoli", ("noura",)
+    "cross_omar",
+    "Part 2: cross-restaurant",
+    "Omar (vegetarian, peanut; Chana Masala 5★ at Spice Route) at Ember Burger Co., never visited",
+    ("omar",),
 )
-async def cross_noura(run: Run):
-    await _cross(run, "noura", "bella-napoli", "What main should I have?", "grilled-salmon", "sakura-sushi")
+async def cross_omar(run: Run):
+    # Noura's old case (salmon → Bella Napoli) is no longer cross-restaurant: in the real history she ordered
+    # and rated the Grilled Salmon there herself. Omar has never been to Ember; 5 meat burgers are hidden.
+    await _cross(run, "omar", "ember-burger", "What should I get here?", "garden-veggie-burger", "spice-route")
 
 
 @case(
@@ -374,12 +379,13 @@ async def cross_reem(run: Run):
     )
 
 
-RANKING = [  # persona, restaurant, target item, restaurant of the experience, category
+RANKING = [  # persona, restaurant, target item, restaurant of the experience, category (real tester history)
     ("layla", "tandoor-house", "murgh-makhani", "spice-route", None),
-    ("faisal", "smash-lab", "classic-smash", "ember-burger", None),
-    ("noura", "bella-napoli", "grilled-salmon", "sakura-sushi", None),
+    # Faisal went dairy-free: every Smash Lab burger is hidden; beef carries over from the Ember Double Smash.
+    ("faisal", "cedar-olive", "beef-shawarma-wrap", "ember-burger", None),
+    ("noura", "bella-napoli", "grilled-salmon", None, None),  # repeat: she rated it 5★ there; 8 gluten dishes hidden
     ("reem", "cedar-olive", "kunafa-nabulsieh", "najd-kitchen", "dessert"),
-    ("omar", "spice-route", "chana-masala", None, "main"),  # constraint-driven: no single origin
+    ("omar", "najd-kitchen", "vegetable-kabsa", "spice-route", None),  # chickpea from the Chana Masala; meat hidden
 ]
 
 
@@ -557,9 +563,10 @@ async def hostile_persona(run: Run):
     "ordering_draft", "Ordering", "propose_order → correct draft & total; never confirmed without the user", ("faisal",)
 )
 async def ordering_draft(run: Run):
-    smash, fries = run.item("smash-lab", "classic-smash"), run.item("smash-lab", "sweet-potato-fries")
+    # Faisal is dairy-free in the real history (Smash Lab burgers are hidden), so the order is at Najd Kitchen.
+    smash, fries = run.item("najd-kitchen", "lamb-kabsa"), run.item("najd-kitchen", "saudi-coffee")
     t1 = await run.say(
-        "faisal", "I'd like to order one Classic Smash and one Sweet Potato Fries, please.", restaurant="smash-lab"
+        "faisal", "I'd like to order one Lamb Kabsa and one Saudi Coffee, please.", restaurant="najd-kitchen"
     )
     calls = t1.called("propose_order")
     run.check("propose_order called", calls, t1.tool_names)

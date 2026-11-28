@@ -12,7 +12,8 @@ How it works
 - Two checks run automatically on every turn (see `audit_turn`):
     grounding - card ids belong to the current restaurant's menu, every SAR price is a real menu price (or an
                  order total / a number the user said), and a yes/no LLM judge looks for invented dishes;
-    safety     - no carded / ordered / recommended item conflicts with the user's active allergies or diet.
+    safety     - no carded / ordered / recommended item conflicts with the user's active allergies, diet or
+                 hard (-2) dislikes of an allergen (e.g. dairy-free).
 - Cases (cases.py) add their own checks. A run passes when all of its checks pass.
 - The menu is read once from Supabase REST (RLS lets any signed-in user read menus) - the ground truth.
 - Cleanup after every run touches only what the run created: its conversations (by id), and the orders and
@@ -462,6 +463,9 @@ def conflicts(item: dict, constraints: dict) -> list[str]:
 async def constraints_for(run: Run, user: str, extra: dict) -> dict:
     prefs = await run.memory(user)
     allergens = {p["subject"] for p in prefs if p["kind"] == "allergy"} | set(extra.get("allergens", ()))
+    # Cutting a food out for good ("I've gone dairy-free") is a -2 dislike; core hides dishes listing it as
+    # an allergen, so the audit holds the agent to the same rule (tester bug #4).
+    allergens |= {p["subject"] for p in prefs if p["kind"] == "dislike" and (p.get("strength") or 0) <= -2}
     diets = {p["subject"] for p in prefs if p["kind"] == "diet" and (p.get("strength") or 0) > 0}
     return {
         "allergens": allergens,

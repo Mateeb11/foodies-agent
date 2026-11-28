@@ -214,12 +214,15 @@ covers grounding, allergen safety, preference gathering, memory across conversat
 preferences, isolation between users, cross-restaurant recommendations (with a profile vs cold-start
 ranking table), policy (off-topic, prompt injection, hostile admin persona), ordering and Arabic.
 
-Latest results: [`evals/RESULTS.md`](evals/RESULTS.md). The final run against the deployed agent (Render,
-`--parallel 4`) passed **71/71 runs**. Grounding held on 66/66 turns, with **0** allergen or diet violations in
-42 turns. Turn latency was p50 5.6 s and p95 8.6 s (a full streamed turn, tools included). An earlier local
-run is in [`evals/RESULTS-local.md`](evals/RESULTS-local.md). These runs used the earlier default
-(Gemini 3.8 Flash) and the earlier, shorter policy; the Flash-Lite default is checked by `scripts/smoke.py`. Run it with `uv run python evals/run.py`
-(`--url` for a deployed agent); see [`evals/README.md`](evals/README.md).
+Latest results: [`evals/RESULTS.md`](evals/RESULTS.md). The headline run is against the deployed agent (Render,
+`--parallel 4`, 3 runs per case) on the default model, **Gemini Flash-Lite**, with the personas' real tester
+history. It passed **68/71 runs (96%)**. Grounding held on 65/66 turns, with **0** allergen or diet violations
+in 63 audited turns (allergies, diets and dairy-free style hard dislikes). Turn latency was p50 3.7 s and p95
+4.5 s (a full streamed turn, tools included). The three failures are phrasing, not safety: twice the reply
+paraphrased Reem's cross-restaurant reason instead of citing Najd Kitchen, and once an Arabic reply named a
+"kebab" that Tandoor House doesn't have. The earlier run on Gemini Flash with the seed data passed 71/71, and
+an earlier local run is in [`evals/RESULTS-local.md`](evals/RESULTS-local.md). Run it with
+`uv run python evals/run.py` (`--url` for a deployed agent); see [`evals/README.md`](evals/README.md).
 
 ## Environment variables
 
