@@ -1,0 +1,175 @@
+"""POST /chat: run one ADK turn and stream it to the browser as Server-Sent Events.
+
+Events: conversation → (tool_call | tool_result | restaurant | delta)* → message | error → done.
+The user message is logged before the model runs; the assistant message (with the tool calls made during
+the turn) is logged after, through foodies_core, so admins can read the conversation.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import AsyncIterator
+from typing import Any, Literal
+from uuid import UUID
+
+from google.adk.agents.run_config import RunConfig, StreamingMode
+from google.genai import types
+from pydantic import BaseModel, Field
+
+from foodies_agent.agent import get_bundle, get_settings, user_facade
+from foodies_agent.context import CurrentUser, RequestContext, set_context
+from foodies_agent.model import ProviderKeyMissing
+from foodies_agent.tools import summarize
+
+log = logging.getLogger(__name__)
+
+PING_EVERY_S = 15
+_DONE = object()
+
+
+class Location(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+
+
+class ChatRequest(BaseModel):
+    conversation_id: UUID | None = None
+    message: str = Field(min_length=1, max_length=4000)
+    locale: Literal["en", "ar"] = "en"
+    location: Location | None = None
+    restaurant_id: UUID | None = None
+
+
+def sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
+
+
+def model_message(req: ChatRequest, picked: Any) -> str:
+    """The text the model sees: the raw message plus bracketed notes for UI actions."""
+    notes = []
+    if req.location:
+        notes.append(f"[User dropped a map pin at {req.location.lat:.5f}, {req.location.lng:.5f}]")
+    if picked is not None:
+        notes.append(f"[User picked restaurant: {picked.name} (id {picked.id})]")
+    return "\n".join([*notes, req.message])
+
+
+async def prepare(req: ChatRequest, user: CurrentUser) -> tuple[RequestContext, str]:
+    """Everything before the model runs (errors here become normal JSON HTTP errors)."""
+    f = await user_facade(user)
+    if req.conversation_id:
+        conv = await f.conversations.get(req.conversation_id)
+    else:
+        conv = await f.conversations.start(title=req.message.strip()[:60] or "New chat")
+    picked = None
+    if req.restaurant_id:
+        picked = await f.restaurants.get(req.restaurant_id)
+        conv = await f.conversations.set_current_restaurant(conv.id, req.restaurant_id)
+    current = picked
+    if current is None and conv.current_restaurant_id:
+        current = await f.restaurants.get(conv.current_restaurant_id)
+    await f.conversations.log_user_message(conv.id, req.message)
+
+    settings = await get_settings()
+    try:
+        display_name = (await f.profiles.me()).display_name
+    except Exception:
+        display_name = ""
+    ctx = RequestContext(
+        user=user, foodies=f, conversation_id=conv.id, settings=settings, current_restaurant=current,
+        location=req.location.model_dump() if req.location else None, locale=req.locale,
+        display_name=display_name, conversation_title=conv.title,
+    )
+    return ctx, model_message(req, picked)
+
+
+async def run_turn(ctx: RequestContext, text: str) -> AsyncIterator[str]:
+    """Produce the SSE frames for one turn (without pings)."""
+    from foodies_core.models import ToolCallLog
+
+    set_context(ctx)
+    yield sse("conversation", {"conversation_id": str(ctx.conversation_id), "title": ctx.conversation_title})
+    try:
+        bundle = await get_bundle(ctx.settings)
+    except ProviderKeyMissing as exc:
+        yield sse("error", {"code": "provider_key_missing", "message": str(exc)})
+        return
+
+    texts: list[str] = []
+    logs: list[Any] = []
+    calls: dict[str, tuple[str, dict]] = {}
+    restaurant_id = ctx.current_restaurant.id if ctx.current_restaurant else None
+    try:
+        async for event in bundle.runner.run_async(
+            user_id=str(ctx.user.id),
+            session_id=str(ctx.conversation_id),
+            new_message=types.Content(role="user", parts=[types.Part(text=text)]),
+            run_config=RunConfig(streaming_mode=StreamingMode.SSE),
+        ):
+            if event.error_code:
+                raise RuntimeError(f"model error {event.error_code}: {event.error_message}")
+            parts = (event.content.parts if event.content else None) or []
+            visible = "".join(p.text for p in parts if p.text and not p.thought)
+            if event.partial:
+                if visible:
+                    yield sse("delta", {"text": visible})
+                continue
+            for fc in event.get_function_calls():
+                calls[fc.id] = (fc.name, dict(fc.args or {}))
+                yield sse("tool_call", {"id": fc.id, "name": fc.name, "args": fc.args or {}})
+            for fr in event.get_function_responses():
+                result = dict(fr.response or {})
+                ok, summary = bool(result.get("ok")), summarize(fr.name, result)
+                name, args = calls.get(fr.id, (fr.name, {}))
+                logs.append(ToolCallLog(name=name, args=args, ok=ok, summary=summary))
+                yield sse("tool_result", {"id": fr.id, "name": fr.name, "ok": ok, "summary": summary})
+                r = ctx.current_restaurant
+                if r is not None and r.id != restaurant_id:
+                    restaurant_id = r.id
+                    yield sse("restaurant", {"restaurant_id": str(r.id), "name": r.name, "name_ar": r.name_ar})
+            if visible and event.author == "foodies":
+                texts.append(visible)
+    except Exception:
+        log.exception("chat turn failed")
+        yield sse("error", {"code": "model_error", "message": "The assistant is unavailable right now."})
+        return
+
+    content = "\n\n".join(t.strip() for t in texts if t.strip())
+    if not content:
+        yield sse("error", {"code": "model_error", "message": "The assistant is unavailable right now."})
+        return
+    msg = await ctx.foodies.conversations.log_assistant_message(ctx.conversation_id, content, logs)
+    yield sse("message", {"message_id": str(msg.id), "content": content, "created_at": msg.created_at.isoformat()})
+
+
+async def stream(ctx: RequestContext, text: str) -> AsyncIterator[str]:
+    """Wrap run_turn with keep-alive pings and a guaranteed final `done` event."""
+    queue: asyncio.Queue = asyncio.Queue()
+
+    async def produce() -> None:
+        try:
+            async for frame in run_turn(ctx, text):
+                await queue.put(frame)
+        except Exception:
+            log.exception("chat stream failed")
+            await queue.put(sse("error", {"code": "internal_error", "message": "Something went wrong."}))
+        finally:
+            await queue.put(_DONE)
+
+    task = asyncio.create_task(produce())
+    try:
+        while True:
+            try:
+                frame = await asyncio.wait_for(queue.get(), timeout=PING_EVERY_S)
+            except TimeoutError:
+                yield ": ping\n\n"
+                continue
+            if frame is _DONE:
+                break
+            yield frame
+        yield sse("done", {})
+    finally:
+        if not task.done():
+            task.cancel()
