@@ -3,31 +3,76 @@
 The **Foodies** assistant: an AI food-ordering agent that remembers a diner's taste across every restaurant
 on the platform. A Google ADK agent (any model through LiteLLM) behind a FastAPI HTTP + SSE API.
 
+## Start here
+
+**Try it:** **https://foodies-taste.vercel.app** · password `Foodies#2026` for every account below. The
+agent (https://foodies-agent.onrender.com) is on Render's free tier and sleeps when idle: the first request
+can take up to a minute; the app shows a "waking up" note and retries.
+
+| Account | Try |
+|---|---|
+| `layla@foodies.demo` | rated Butter Chicken 5★ at Spice Route → "I'm at Tandoor House, what should I get?" |
+| `omar@foodies.demo` | vegetarian, peanut allergy, budget-minded → peanut and meat dishes are hidden |
+| `noura@foodies.demo` | gluten-free, loves salmon |
+| `faisal@foodies.demo` / `reem@foodies.demo` | burgers and grills / sweet tooth |
+| `hana@foodies.demo`, `yousef@foodies.demo` | new users: build a profile from zero, then change your mind |
+| `admin@foodies.demo` | `/admin`: model and persona settings, conversation logs, feedback, user profiles |
+
+**Part 2 challenge: a portable taste profile** (memory & personalisation). Foodies is a platform, not one
+restaurant, so memory should travel: what you say, order and rate at restaurant A drives grounded, explained
+picks at restaurant B — *"You rated the Butter Chicken at Spice Route 5★ — this is the closest match here."*
+Evidence: [`evals/RESULTS.md`](evals/RESULTS.md) (71/71 runs; profile vs cold-start ranking table).
+
+**Four repos, one direction of dependency** (each layer talks only to the next):
+
+| Repo | Role |
+|---|---|
+| [foodies-db](https://github.com/Mateeb11/foodies-db) | Postgres schema, RLS, RPCs, seed (10 restaurants, ~140 dishes), pgTAP tests |
+| [foodies-core](https://github.com/Mateeb11/foodies-core) | Python domain library: models, repository Protocols, scoring, services. No LLM, no web |
+| **foodies-agent** (this repo) | ADK agent + FastAPI API, fixed policy, tools over core, evals |
+| [foodies-web](https://github.com/Mateeb11/foodies-web) | React chat + generative UI (OpenUI) + admin console |
+
+```mermaid
+flowchart LR
+  WEB["foodies-web<br/>React + OpenUI (Vercel)"] -- "HTTPS + SSE<br/>user JWT" --> AGENT["foodies-agent<br/>FastAPI + ADK + LiteLLM (Render)"]
+  WEB -- "sign-in only" --> AUTH["Supabase Auth"]
+  AGENT -- import --> CORE["foodies_core"]
+  CORE -- "PostgREST as the user (RLS)" --> PG[("Supabase Postgres<br/>+ Vault")]
+  AGENT -- "ADK sessions (schema adk)" --> PG
+  AGENT -- LiteLLM --> LLM["OpenRouter (default) /<br/>Gemini / OpenAI / Anthropic"]
+```
+
+**Key decisions**
+
+- **Memory is structured rows, not vectors.** Preferences (`allergy, diet, like, dislike, budget, spice,
+  cuisine`) are stored by a tool call and *superseded, never overwritten*, so "mild only" replaces "very
+  spicy" and the history stays visible. Orders and per-dish ratings feed a recency-weighted `taste_affinity`
+  view; a shared `dish_family` (Butter Chicken ↔ Murgh Makhani) is what makes taste portable.
+- **The model chooses, code decides.** Allergen/diet filtering, scoring and the "why" line are deterministic
+  in core; the model relays them. GenUI cards take **menu ids, not data**, and load names and prices from the
+  API, so the model cannot invent a dish or a price. Confirming an order is a button, never a model decision.
+- **Security in the database.** Every query runs with the user's JWT under row-level security, so users are
+  isolated even if a layer above has a bug. Only settings and Vault-stored provider keys use the service role.
+- **Fixed policy, editable persona.** `policy.md` (scope, grounding, allergens, privacy) ships in code and is
+  always prepended; the admin can change the model and persona at runtime but cannot remove the policy.
+- **Swappable parts.** The LLM is an admin setting (LiteLLM). The database sits behind ten small Protocols in
+  core; `tests/fakes.py` there is a complete in-memory backend.
+- **Evals over the real HTTP API**, scored mostly by deterministic checks (SSE tool calls, card ids, prices
+  against the menu table, `/me/memory`), with an LLM judge only where meaning matters.
+
+**Known limitations (system):** free-tier cold starts; preferences are captured only when the model calls
+`remember_preference` (prompt-driven, measured by the evals); matching is token/synonym based, not semantic;
+kitchen status is simulated; allergen data is curated demo data. Per-layer limits are in each README.
+
+## How this repo works
+
 It never touches app tables itself — every read and write goes through `foodies_core` (installed from
 `git+https://github.com/Mateeb11/foodies-core@v0.1.0`). The only direct database connection is ADK's own
 session store: `DatabaseSessionService` over asyncpg with `search_path=adk` (passed as a server setting,
 which the Supabase session pooler honours), so ADK's tables are created in schema `adk`, never `public`.
 Deleting a conversation also deletes its ADK session.
 
-## Live demo
-
-- App: **https://foodies-taste.vercel.app** (sign in with a demo account below; password `Foodies#2026`)
-- Agent API: https://foodies-agent.onrender.com (`/health`). Free tier: it sleeps when idle, so the first
-  request after a while takes up to about a minute; the app shows a "waking up" note and retries.
-
-Demo accounts (password `Foodies#2026`):
-
-| Email | Who |
-|---|---|
-| `layla@foodies.demo` | spice lover; rated Butter Chicken 5★ at Spice Route (try "I'm at Tandoor House, what should I get?") |
-| `omar@foodies.demo` | vegetarian, peanut allergy, budget-minded |
-| `noura@foodies.demo` | gluten-free, loves salmon |
-| `faisal@foodies.demo` | burgers and grills |
-| `reem@foodies.demo` | sweet tooth |
-| `hana@foodies.demo`, `yousef@foodies.demo` | new users with no history |
-| `admin@foodies.demo` | platform admin (`/admin`: settings, conversations, feedback, users) |
-
-## Architecture
+## Architecture (inside the agent)
 
 ```
 foodies-web (React, Vercel)
@@ -192,30 +237,18 @@ Measured on the deployed free instance (512 MB, 0.1 CPU, Frankfurt) as an empty 
 | Parallel turns | 502s during the eval run (instance at its 512 MB limit, restarted) | 3 × 4 parallel: all 200, 6.5–9 s; 2 × 8 parallel: all 200, 6.6–15.5 s (4 run, 4 queue) |
 | Memory (Render metric) | ~475 MB after light use, climbing to the 512 MiB limit (537 MB) under load | 350 MB after warm-up, flat at 411–414 MB after 20 parallel turns + 450 REST calls |
 
-Where the time went (warm, before): ~0.8 s before the model ran (token check, building a Supabase client,
-4 sequential queries); each model call to `google/gemini-3.8-flash` (OpenRouter, reasoning effort low) about
-1.5–2 s to first token; tools 0.1–0.2 s each; ADK session writes small next to the model. So the model
-round trips dominate; tool and database work is under 15 %.
+Model round trips dominate a turn (~1.5–2 s each to first token); tools and database work are under 15 %.
 
-The 502s: Render's memory metric for the instance rose from 480 MB to the 512 MiB limit during the eval run
-and stayed pinned there for 5 minutes; requests stalled, the health check timed out (Render event
-`server_failed: HTTP health check failed (timed out after 5 seconds)`) and the instance was restarted, which
-takes ~45 s on 0.1 CPU. Every request built a new Supabase client, which creates two httpx clients (each with
-its own TLS context and connection pool) and never closes them: ~70 TLS contexts were alive at a time under
-load, native memory that Python's GC frees late and glibc rarely returns.
+**The 502 incident.** During an eval run the instance hit its 512 MiB limit, stalled, failed its health check
+and was restarted (~45 s on 0.1 CPU). Root cause: every request built a new Supabase client — two httpx
+clients with their own TLS contexts that were never closed — so ~70 TLS contexts were alive under load.
+Fixes:
 
-What changed:
-- One shared HTTP/2 client for all Supabase requests (`agent.http_client()`); the per-request core facade
-  is now only a few Python objects.
-- `recommend` / `search_menu` accept the restaurant name, removing two model round trips; the policy says so.
-- The taste-profile part of the prompt is loaded once per turn (not again after a restaurant switch).
-- `prepare` runs the message log, settings and profile reads concurrently.
-- At most 4 model turns run at once (`MAX_CONCURRENT_TURNS`); more wait instead of piling up memory.
-- `MALLOC_ARENA_MAX=2` and `LITELLM_LOCAL_MODEL_COST_MAP=True` on Render.
-- Settings, model client, JWKS keys and the session pool are warmed up in the background at startup.
-
-Not changed: reasoning effort is already `low` (the lowest the settings allow). In a quick test OpenRouter's
-`minimal` effort cut first-token time from ~1.8–2.9 s to ~1.5 s per call, but it needs a settings/DB change.
+- one shared HTTP/2 client for all Supabase requests (`agent.http_client()`);
+- `recommend` / `search_menu` accept the restaurant name (4 → 2 model round trips);
+- the taste profile is loaded once per turn, and `prepare` runs its reads concurrently;
+- at most 4 model turns at once (`MAX_CONCURRENT_TURNS`); more wait instead of piling up memory;
+- `MALLOC_ARENA_MAX=2`, `LITELLM_LOCAL_MODEL_COST_MAP=True`, and a background warm-up at startup.
 
 ## Known limitations
 
