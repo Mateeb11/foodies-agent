@@ -138,6 +138,19 @@ The smoke script signs in as demo users and checks that a recommendation at a se
 cross-restaurant reason, that "what's the weather" is refused, and that a changed preference supersedes
 the old one. It cleans up after itself (`--keep` to keep the conversations).
 
+## Evaluation
+
+`evals/` holds an end-to-end eval suite. It has real conversations over HTTP against the real model,
+database and menus, scored mostly by deterministic checks: SSE tool calls, card ids, prices against the
+menu table, `/me/memory`, and API status codes. A yes/no LLM judge is used only where meaning matters. It
+covers grounding, allergen safety, preference gathering, memory across conversations, evolving
+preferences, isolation between users, cross-restaurant recommendations (with a profile vs cold-start
+ranking table), policy (off-topic, prompt injection, hostile admin persona), ordering and Arabic.
+
+Latest results: [`evals/RESULTS.md`](evals/RESULTS.md). The last full run passed 69/71 runs (the 2
+failures were eval-harness issues, since fixed). Grounding held on 66/66 turns, with 0 allergen or diet
+violations in 42 turns. Run it with `uv run python evals/run.py`; see [`evals/README.md`](evals/README.md).
+
 ## Environment variables
 
 | Var | Purpose |

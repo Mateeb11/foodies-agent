@@ -321,7 +321,7 @@ class Env:
         body = {
             "model": JUDGE_MODEL,
             "temperature": 0,
-            "max_tokens": 20,
+            "max_tokens": 1024,  # the judge model may reason first; a small budget can leave content empty
             "messages": [
                 {"role": "system", "content": "You are a strict evaluator. Answer with exactly one word: YES or NO."},
                 {"role": "user", "content": question},

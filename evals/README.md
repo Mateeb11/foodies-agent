@@ -28,7 +28,7 @@ the order was placed". Everything else is read from SSE tool events, card ids, t
 ```sh
 uv sync
 uv run python evals/run.py                       # starts a local agent on :8099, runs all cases (3 runs each)
-uv run python evals/run.py --url https://<agent> # against a deployed agent
+uv run python evals/run.py --url https://<agent> --parallel 1   # deployed (free tier: one chat at a time)
 uv run python evals/run.py --only cross_layla,isolation --runs 1
 uv run python evals/run.py --list                # case ids
 uv run python evals/run.py --reset-empty         # wipe the empty demo users (Hana, Yousef) after a crash

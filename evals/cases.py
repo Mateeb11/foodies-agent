@@ -269,10 +269,11 @@ async def evolving_diet(run: Run):
         if p["kind"] == "diet" and p["subject"] == "vegetarian" and (p.get("strength") or 0) > 0
     ]
     run.check("vegetarian no longer active", not diets, diets)
-    t3 = await run.say("yousef", "I'm at Najd Kitchen, what's your top main?", restaurant="najd-kitchen")
-    meat = [i for i in t3.card_ids if i in run.env.menu and not run.env.menu[i]["is_vegetarian"]]
+    t3 = await run.say("yousef", "I'm at Najd Kitchen, what mains do you recommend?", restaurant="najd-kitchen")
+    # With the diet active, recommend/search_menu hide Najd Kitchen's meat mains ("N hidden for your safety/diet").
+    hidden = [t.get("summary") for t in t3.tools if "hidden" in str(t.get("summary", ""))]
     run.check(
-        "new chat: meat dishes are offered again", meat, [run.env.menu.get(i, {}).get("slug") for i in t3.card_ids]
+        "new chat: nothing hidden for the old diet", t3.called("recommend") and not hidden, hidden or t3.tool_names
     )
 
 
