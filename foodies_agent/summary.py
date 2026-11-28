@@ -10,8 +10,11 @@ import litellm
 from foodies_agent.agent import get_settings, resolve_model
 
 SYSTEM = (
-    "Summarise this diner's taste profile for a restaurant-platform admin in 4-6 bullet points. "
-    "Mention changes over time. Facts only from the data."
+    "Summarise this diner's taste profile for a restaurant-platform admin in about 5 short bullet points. "
+    "Output only the bullets: no title, preamble or closing line. "
+    "Lead with active stated preferences and allergies, then learned taste signals, then changes over time. "
+    "Spice signals that come from sides or drinks are low weight; never let them contradict an active "
+    "stated spice preference. Facts only from the data."
 )
 
 
