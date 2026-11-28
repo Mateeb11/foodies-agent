@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -18,8 +19,16 @@ from foodies_core.errors import FoodiesError
 from pydantic import BaseModel, Field
 
 from foodies_agent import chat
-from foodies_agent.agent import APP_NAME, close_http_client, invalidate_settings, session_service, user_facade
-from foodies_agent.auth import Admin, AuthError, User
+from foodies_agent.agent import (
+    APP_NAME,
+    close_http_client,
+    get_bundle,
+    get_settings,
+    invalidate_settings,
+    session_service,
+    user_facade,
+)
+from foodies_agent.auth import Admin, AuthError, User, _jwks_client
 from foodies_agent.config import ENV
 from foodies_agent.instructions import taste_service
 from foodies_agent.model import ProviderKeyMissing
@@ -31,9 +40,22 @@ for _noisy in ("LiteLLM", "httpx"):
 
 
 
+async def _warm_up() -> None:
+    """Do the first-request work (settings, model client, JWKS keys, DB pool) before a user waits for it:
+    on a 0.1 CPU instance it takes several seconds."""
+    try:
+        await get_bundle(await get_settings())
+        await asyncio.to_thread(lambda: _jwks_client().get_jwk_set())
+        await session_service().list_sessions(app_name=APP_NAME, user_id="warm-up")
+    except Exception:
+        logging.getLogger(__name__).warning("warm-up failed", exc_info=True)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    task = asyncio.create_task(_warm_up())
     yield
+    task.cancel()
     await close_http_client()
 
 
