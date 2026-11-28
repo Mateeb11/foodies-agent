@@ -306,7 +306,7 @@ async def get_taste_profile() -> dict:
 @_tool
 async def propose_order(items: list[OrderItem]) -> dict:
     """Create a draft order at the current restaurant (not confirmed). Put mains, sides and drinks in one
-    order.
+    order. To change a cart, call this again with the full new list: it replaces the earlier draft.
 
     Args:
         items: lines with menu_item_id, quantity (default 1) and an optional note.
@@ -322,6 +322,10 @@ async def propose_order(items: list[OrderItem]) -> dict:
         item = raw if isinstance(raw, OrderItem) else OrderItem.model_validate(raw)
         lines.append(OrderLineIn(menu_item_id=_uuid(item.menu_item_id, "menu_item_id"),
                                  quantity=item.quantity, note=item.note))
+    # One open cart per conversation: cancel earlier drafts so a stale OrderCard can't be confirmed.
+    for old in await ctx.foodies.orders.recent(limit=10):
+        if old.conversation_id == ctx.conversation_id and old.lifecycle == "draft":
+            await ctx.foodies.orders.cancel(old.id)
     order = await ctx.foodies.orders.propose(restaurant.id, lines, conversation_id=ctx.conversation_id)
     return _order_view(order)
 

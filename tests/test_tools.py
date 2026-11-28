@@ -1,4 +1,5 @@
 import inspect
+from uuid import uuid4
 
 from foodies_agent import tools
 from foodies_agent.context import set_context
@@ -89,3 +90,15 @@ def test_adk_builds_declarations_for_all_tools():
     for fn in tools.BASE_TOOLS + [tools.confirm_order]:
         decl = FunctionTool(fn)._get_declaration()
         assert decl.name == fn.__name__
+
+
+async def test_propose_order_replaces_the_earlier_draft_in_the_conversation():
+    ctx = make_ctx(current=TANDOOR)
+    set_context(ctx)
+    other = await ctx.foodies.orders.propose(TANDOOR.id, [], conversation_id=uuid4())  # another chat
+    item = {"menu_item_id": str(uuid4())}
+    first = await tools.propose_order(items=[item])
+    second = await tools.propose_order(items=[item, item])
+    rows = {str(r.id): r for r in ctx.foodies.orders.rows}
+    assert rows[first["order_id"]].lifecycle == "cancelled"
+    assert rows[second["order_id"]].lifecycle == "draft" and other.lifecycle == "draft"

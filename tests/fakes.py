@@ -88,9 +88,29 @@ class Menu:
                    is_vegetarian=True, allergens=[], description="x" * 300) for n in range(20)]
 
 
+class Orders:
+    def __init__(self):
+        self.rows = []
+
+    async def recent(self, limit=5):
+        return self.rows[-limit:]
+
+    async def cancel(self, order_id):
+        row = next(r for r in self.rows if r.id == order_id)
+        row.lifecycle = row.status = "cancelled"
+        return row
+
+    async def propose(self, restaurant_id, lines, conversation_id=None):
+        row = NS(id=uuid4(), conversation_id=conversation_id, lifecycle="draft", status="draft",
+                 restaurant_name="Tandoor House", total=Decimal("10"),
+                 items=[NS(id=uuid4(), name="Dish", quantity=li.quantity, line_total=Decimal("10")) for li in lines])
+        self.rows.append(row)
+        return row
+
+
 def make_ctx(current=None, location=None, active_prefs=()):
     foodies = NS(restaurants=Restaurants(), conversations=Conversations(), recommendations=Recommendations(),
-                 preferences=Preferences(active_prefs), menu=Menu())
+                 preferences=Preferences(active_prefs), menu=Menu(), orders=Orders())
     user = CurrentUser(id=UUID(int=11), email="layla@foodies.demo", role="user", jwt="t")
     return RequestContext(user=user, foodies=foodies, conversation_id=uuid4(), settings=settings(),
                           current_restaurant=current, location=location)
