@@ -9,6 +9,24 @@ session store: `DatabaseSessionService` over asyncpg with `search_path=adk` (pas
 which the Supabase session pooler honours), so ADK's tables are created in schema `adk`, never `public`.
 Deleting a conversation also deletes its ADK session.
 
+## Live demo
+
+- App: **https://foodies-taste.vercel.app** (sign in with a demo account below; password `Foodies#2026`)
+- Agent API: https://foodies-agent.onrender.com (`/health`). Free tier: it sleeps when idle, so the first
+  request after a while takes up to about a minute; the app shows a "waking up" note and retries.
+
+Demo accounts (password `Foodies#2026`):
+
+| Email | Who |
+|---|---|
+| `layla@foodies.demo` | spice lover; rated Butter Chicken 5★ at Spice Route (try "I'm at Tandoor House, what should I get?") |
+| `omar@foodies.demo` | vegetarian, peanut allergy, budget-minded |
+| `noura@foodies.demo` | gluten-free, loves salmon |
+| `faisal@foodies.demo` | burgers and grills |
+| `reem@foodies.demo` | sweet tooth |
+| `hana@foodies.demo`, `yousef@foodies.demo` | new users with no history |
+| `admin@foodies.demo` | platform admin (`/admin`: settings, conversations, feedback, users) |
+
 ## Architecture
 
 ```
@@ -135,8 +153,9 @@ the old one. It cleans up after itself (`--keep` to keep the conversations).
 
 `render.yaml` defines a free Python web service: build `pip install uv && uv sync --frozen --no-dev`, start
 `.venv/bin/uvicorn foodies_agent.server:app --host 0.0.0.0 --port $PORT`, health check `/health`. Set the
-environment variables above in the dashboard. The free tier sleeps when idle; the first request can take
-about 50 s.
+environment variables above in the dashboard (`ALLOWED_ORIGINS` must include the web app's URL). The free
+tier sleeps when idle; the first request can take about 50 s. Live: https://foodies-agent.onrender.com
+(region Frankfurt, next to the Supabase project).
 
 ## Known limitations
 
