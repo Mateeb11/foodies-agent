@@ -218,8 +218,30 @@ through runtime environment variables (the table below; nothing is baked into th
 `8080`; `MALLOC_ARENA_MAX=2` and `LITELLM_LOCAL_MODEL_COST_MAP=True` are preset. The image has a health check on
 `/health`. Render still deploys natively from `render.yaml`; the Dockerfile is an extra way to run it.
 
-**Everything together.** Clone `foodies-agent`, `foodies-web` and `foodies-docs` side by side in one folder,
-fill in `.env` here (`cp .env.example .env`), then:
+**Everything together, fully local (no private keys).** Clone the five repos side by side, start a local
+Supabase, and bring your own LLM key (OpenRouter by default). Verified end to end:
+
+```sh
+for r in foodies-db foodies-core foodies-agent foodies-web foodies-docs; do git clone https://github.com/Mateeb11/$r.git; done
+cd foodies-db && supabase start                                   # migrations + seed (demo accounts, 10 restaurants)
+cd ../foodies-agent && OPENROUTER_API_KEY=<your key> scripts/local-env.sh   # writes .env from `supabase status`
+docker compose up --build -d                                      # wait for curl http://localhost:8080/health
+cd ../foodies-db && docker build -t foodies-db-migrator .         # optional: the personas' recorded demo history
+docker run --rm --add-host=host.docker.internal:host-gateway \
+  -e DATABASE_URL=postgresql://postgres:postgres@host.docker.internal:54322/postgres \
+  -e DEMO_DATA=true foodies-db-migrator
+```
+
+Open http://localhost:8081 (app) and http://localhost:3001 (docs) and sign in as `layla@foodies.demo` with the
+**local** seed password `Foodies#2026` (local database only). Stop with `docker compose down` here and
+`supabase stop` in `foodies-db`. `scripts/local-env.sh` points the containers at `host.docker.internal` and the
+browser at `WEB_SUPABASE_URL=http://127.0.0.1:54321`. For Anthropic, OpenAI or Gemini instead of OpenRouter, sign
+in as `admin@foodies.demo` and set the provider, model and key in the admin settings. A copy-paste prompt for your
+AI coding agent (Claude Code, Cursor, ...) that does all of this is on the docs page
+[Run with Docker](https://foodies-docs.vercel.app/docs/run-with-docker).
+
+**Against a hosted Supabase project.** Clone `foodies-agent`, `foodies-web` and `foodies-docs` side by side, fill
+in `.env` here (`cp .env.example .env`), then:
 
 ```sh
 docker compose up --build    # web http://localhost:8081 · agent http://localhost:8080 · docs http://localhost:3001
@@ -227,9 +249,9 @@ docker compose down
 ```
 
 `compose.yaml` builds the agent from this repo and the web app and docs from `../foodies-web` and
-`../foodies-docs`. All three point at the hosted Supabase project from `.env`: the web image is built with
-`SUPABASE_URL` / `SUPABASE_ANON_KEY` and `VITE_AGENT_URL=http://localhost:8080`, and the agent gets
-`ALLOWED_ORIGINS=http://localhost:8081` so the browser can call it.
+`../foodies-docs`. The web image is built with `WEB_SUPABASE_URL` (or `SUPABASE_URL`) / `SUPABASE_ANON_KEY` and
+`VITE_AGENT_URL=http://localhost:8080`, and the agent gets `ALLOWED_ORIGINS=http://localhost:8081` so the browser
+can call it.
 
 ## Evaluation
 
@@ -258,6 +280,7 @@ an earlier local run is in [`evals/RESULTS-local.md`](evals/RESULTS-local.md). R
 | `SUPABASE_SERVICE_ROLE_KEY` | settings + Vault provider keys only (server side) |
 | `SUPABASE_JWKS_URL` | token verification |
 | `SUPABASE_DB_URL` | ADK sessions (session pooler, port 5432); empty = in-memory sessions |
+| `WEB_SUPABASE_URL` | docker compose only: the Supabase URL baked into the web build when the browser needs a different address than the agent (local Supabase) |
 | `OPENROUTER_API_KEY` | platform key for the default provider |
 | `ALLOWED_ORIGINS` | comma-separated CORS origins |
 | `MAX_CONCURRENT_TURNS` | model turns run at once (default 4); later ones wait with keep-alive pings |
