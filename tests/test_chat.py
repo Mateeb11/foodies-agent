@@ -180,3 +180,21 @@ async def test_an_invented_order_card_makes_the_model_build_the_order(monkeypatc
     assert seen == ["Chickpea bowl and a juice", chat.FIX_ORDER_CARD]
     assert f'OrderCard("{real}")' in logged["content"] and '"..."' not in logged["content"]
     assert frames[-1].startswith("event: done")
+
+
+def test_ratings_made_with_the_stars_since_the_last_reply_reach_the_model():
+    last_reply = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
+
+    def line(name, stars=None, at=None, comment=None):
+        rating = NS(stars=stars, comment=comment, created_at=at) if stars else None
+        return NS(name=name, rating=rating)
+
+    orders = [NS(items=[line("Butter Chicken", 5, datetime(2026, 11, 28, 12, 3, tzinfo=UTC), "Perfect"),
+                        line("Garlic Naan", 4, datetime(2026, 11, 27, tzinfo=UTC)),  # rated before: already known
+                        line("Lassi")])]
+    note = chat.ratings_note(orders, last_reply)
+    assert note == '[Since your last reply the user rated in the app: ★5 Butter Chicken ("Perfect")]'
+    assert chat.ratings_note(orders, datetime(2026, 11, 28, 13, 0, tzinfo=UTC)) is None
+    assert chat.ratings_note(orders, None) is None  # a new conversation has no "last reply"
+    req = chat.ChatRequest(message="how was it?")
+    assert chat.model_message(req, None, note) == f"{note}\nhow was it?"

@@ -13,6 +13,7 @@ import logging
 import os
 import re
 from collections.abc import AsyncIterator
+from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -68,9 +69,24 @@ def sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
 
 
-def model_message(req: ChatRequest, picked: Any) -> str:
+def ratings_note(orders: list[Any], since: datetime | None) -> str | None:
+    """Ratings the user gave with the order card's stars after the conversation's last message.
+
+    Those taps do not go through the model, so without this note it would ask "how was it?" about a dish
+    the user has just rated."""
+    if since is None:
+        return None
+    rated = [
+        f"★{li.rating.stars} {li.name}" + (f' ("{li.rating.comment}")' if li.rating.comment else "")
+        for o in orders for li in o.items
+        if li.rating is not None and li.rating.created_at > since
+    ]
+    return f"[Since your last reply the user rated in the app: {'; '.join(rated)}]" if rated else None
+
+
+def model_message(req: ChatRequest, picked: Any, rated: str | None = None) -> str:
     """The text the model sees: the raw message plus bracketed notes for UI actions."""
-    notes = []
+    notes = [rated] if rated else []
     if req.location:
         notes.append(f"[User dropped a map pin at {req.location.lat:.5f}, {req.location.lng:.5f}]")
     if picked is not None:
@@ -81,8 +97,10 @@ def model_message(req: ChatRequest, picked: Any) -> str:
 async def prepare(req: ChatRequest, user: CurrentUser) -> tuple[RequestContext, str]:
     """Everything before the model runs (errors here become normal JSON HTTP errors)."""
     f = await user_facade(user)
+    since = None
     if req.conversation_id:
         conv = await f.conversations.get(req.conversation_id)
+        since = conv.updated_at  # the conversation's last message (read before this one is logged)
     else:
         conv = await f.conversations.start(title=req.message.strip()[:60] or "New chat")
     picked = None
@@ -99,15 +117,24 @@ async def prepare(req: ChatRequest, user: CurrentUser) -> tuple[RequestContext, 
         except Exception:
             return ""
 
-    # Independent: log the message, read the (cached) settings and the display name concurrently.
-    _, settings, display_name = await asyncio.gather(
-        f.conversations.log_user_message(conv.id, req.message), get_settings(), name())
+    async def rated() -> str | None:
+        if since is None:
+            return None
+        try:
+            return ratings_note(await f.orders.recent(limit=5), since)
+        except Exception:
+            log.exception("reading recent ratings failed")
+            return None
+
+    # Independent: log the message, read the (cached) settings, the display name and new ratings concurrently.
+    _, settings, display_name, rated_note = await asyncio.gather(
+        f.conversations.log_user_message(conv.id, req.message), get_settings(), name(), rated())
     ctx = RequestContext(
         user=user, foodies=f, conversation_id=conv.id, settings=settings, current_restaurant=current,
         location=req.location.model_dump() if req.location else None, locale=req.locale,
         display_name=display_name, conversation_title=conv.title,
     )
-    return ctx, model_message(req, picked)
+    return ctx, model_message(req, picked, rated_note)
 
 
 UI_FENCE = "```openui-lang"

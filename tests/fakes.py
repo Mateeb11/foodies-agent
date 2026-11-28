@@ -85,10 +85,13 @@ class Preferences:
 
 
 class Menu:
+    async def get(self, item_id):
+        return next(d for d in await self.search(None) if d.name == "Peanut Chaat")
+
     async def search(self, restaurant_id, **kw):
         dishes = [NS(id=uuid4(), name=f"Dish {n}", category="main", price=Decimal("30.5"), spice_level=1,
                      is_vegetarian=True, is_vegan=False, is_available=True, allergens=[], ingredients=[], tags=[],
-                     dish_family="curry", description="x" * 300) for n in range(20)]
+                     dish_family="curry", description="x" * 300, name_ar="") for n in range(20)]
         dishes[0].name, dishes[0].allergens = "Peanut Chaat", ["peanut"]
         return dishes
 

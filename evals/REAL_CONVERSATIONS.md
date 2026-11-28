@@ -82,18 +82,27 @@ Admin AI summaries for the five were regenerated through `POST /admin/users/{id}
 | 7 | "X is my comfort food / favourite" not remembered | Layla | Policy §4.1: a favourite or comfort food is a lasting like | fixed, re-tested |
 | 8 | Admin summary said "prefers mild spice (level 3)" | summaries | Summary input labels spice levels (0 none … 3 hot) | fixed; summaries regenerated |
 
-Not fixed (judgement calls, reported):
+Reported as "not fixed" in the first write-up, then addressed in a polish pass:
 
-- Small grounding drift in prose: "it's not boneless (bone-in cuts typically)", "you can usually ask them to
-  hold the cheese", "Mixed Grill contains dairy (marinades or butter often used)", "Berry Smoothie is super
-  fast". Prices, dishes and allergens were always right; the extra colour is invented. Needs a stronger
-  model or a grounding judge, not a one-line fix.
-- After a rating made with the stars, "Glad you loved it, want to rate it?" — the agent is not told about
-  ratings made through the card in the same chat.
-- Once, while every burger at Smash Lab was (wrongly) unfiltered, the model "thought out loud" in its reply
-  ("Wait, let me search…"). It did not recur after fix 4.
-- Stale quick replies ("Confirm order") stay under an order card that is already served.
-- For a hidden dish the user asks about, its spice level is not reported (only the hide reason).
+- **Grounding drift in prose** ("bone-in cuts typically", "you can usually ask them to hold the cheese",
+  "marinades or butter often used", "super fast"): prices, dishes and allergens were always right, the extra
+  colour was invented. Policy §2.7 now says a dish is described only with the menu fields the tools return,
+  with no preparation, portion or speed claims and no kitchen modifications unless the menu says so; when
+  the data doesn't cover a question, say so. Re-test (Cedar & Olive, "is the Mixed Grill bone-in? marinated
+  in butter? can they hold the cheese? how fast is it?"): "The menu doesn't mention whether it's bone-in or
+  marinated in butter … check with the restaurant staff", same for modifications and prep time.
+- **Ratings made with the stars were unknown to the agent**: the next turn now carries a note
+  "[Since your last reply the user rated in the app: ★2 Mixed Grill ("too dry")]" (ratings created after the
+  conversation's last message). Re-test: "how did my order go?" → "I saw you rated the Mixed Grill 2 stars
+  and mentioned it was too dry."
+- **Stale quick replies** ("Confirm order") under an old card: only the newest assistant reply shows its
+  quick replies (web).
+- **Hidden dish asked about**: `get_menu_item` returns `hidden_reason` for a dish that clashes with the
+  profile and the policy says to give the reason whenever a hidden dish is named ("The Hummus … contains
+  sesame, it conflicts with your allergy"). Its spice level is not added (not needed).
+
+Still open: once, while every burger at Smash Lab was (wrongly) unfiltered, the model "thought out loud" in
+its reply ("Wait, let me search…"). It did not recur after fix 4.
 
 ## Browser spot check (Playwright, live site)
 

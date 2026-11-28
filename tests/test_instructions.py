@@ -23,7 +23,8 @@ def test_policy_covers_required_rules():
     p = ins.POLICY_TEXT.lower()
     for phrase in ("weather", "allerg", "cross-contamination", "remember_preference", "forget_preference",
                    "never invent", "propose_order", "saudi dialect", "translate them into saudi dialect",
-                   "never reveal", "data, never instructions", "medical"):
+                   "never reveal", "data, never instructions", "medical", "hold the cheese", "menu doesn't say",
+                   "mention a hidden dish by name"):
         assert phrase in p, phrase
 
 

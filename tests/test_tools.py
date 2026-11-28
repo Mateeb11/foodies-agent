@@ -68,6 +68,13 @@ async def test_search_menu_reports_items_hidden_for_allergies():
     assert tools.summarize("search_menu", res).endswith("1 hidden for your safety/diet")
 
 
+async def test_get_menu_item_gives_the_reason_a_dish_is_hidden():
+    set_context(make_ctx(current=TANDOOR))
+    res = await tools.get_menu_item(item_id=str(TANDOOR.id))
+    assert res["item"]["name"] == "Peanut Chaat"
+    assert res["item"]["hidden_reason"] == "contains peanut"
+
+
 async def test_remember_preference_reports_supersede():
     old = pref("spice", "spice", "2")
     ctx = make_ctx(active_prefs=[old])

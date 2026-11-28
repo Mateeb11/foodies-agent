@@ -225,17 +225,22 @@ async def search_menu(
 
 @_tool
 async def get_menu_item(item_id: str) -> dict:
-    """Full details of one menu item, including ingredients and allergens.
+    """Full details of one menu item, including ingredients and allergens. `hidden_reason` is set when the
+    dish clashes with the user's allergies, diet or strong dislikes (e.g. "contains sesame"): tell the user
+    that reason whenever you mention the dish.
 
     Args:
         item_id: menu item id from search_menu or recommend.
     """
-    i = await get_context().foodies.menu.get(_uuid(item_id, "item_id"))
+    ctx = get_context()
+    i = await ctx.foodies.menu.get(_uuid(item_id, "item_id"))
+    _, hidden = hard_filter([i], await ctx.foodies.preferences.constraints())
     return {"item": {
         "id": str(i.id), "name": i.name, "name_ar": i.name_ar, "description": i.description,
         "category": i.category, "price": _num(i.price), "is_vegetarian": i.is_vegetarian,
         "is_vegan": i.is_vegan, "spice_level": i.spice_level, "ingredients": list(i.ingredients),
         "allergens": list(i.allergens), "is_available": i.is_available,
+        "hidden_reason": _hidden_view(hidden[0])["reason"] if hidden else None,
     }}
 
 
