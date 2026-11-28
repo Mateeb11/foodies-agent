@@ -91,6 +91,9 @@ async def run_turn(ctx: RequestContext, text: str) -> AsyncIterator[str]:
 
     set_context(ctx)
     yield sse("conversation", {"conversation_id": str(ctx.conversation_id), "title": ctx.conversation_title})
+    if ctx.current_restaurant is not None:  # e.g. picked on the map: the UI shows it before the model runs
+        r = ctx.current_restaurant
+        yield sse("restaurant", {"restaurant_id": str(r.id), "name": r.name, "name_ar": r.name_ar})
     try:
         bundle = await get_bundle(ctx.settings)
     except ProviderKeyMissing as exc:

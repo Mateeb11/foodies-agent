@@ -97,5 +97,21 @@ async def test_model_failure_yields_error_then_done(monkeypatch):
     assert '"model_error"' in frames[1]
 
 
+async def test_a_picked_restaurant_is_announced_before_the_model_runs(monkeypatch):
+    ctx = make_ctx(current=TANDOOR)
+
+    class Broken:
+        def run_async(self, **kw):
+            raise RuntimeError("boom")
+
+    async def fake_bundle(_settings):
+        return agent_mod.AgentBundle(runner=Broken(), spec=None, genui_on=False)
+
+    monkeypatch.setattr(chat, "get_bundle", fake_bundle)
+    frames = [f async for f in chat.stream(ctx, "I'm at Tandoor House")]
+    assert [f.split("\n")[0][7:] for f in frames] == ["conversation", "restaurant", "error", "done"]
+    assert '"Tandoor House"' in frames[1]
+
+
 async def _async(value):
     return value
