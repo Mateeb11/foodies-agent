@@ -67,7 +67,7 @@ kitchen status is simulated; allergen data is curated demo data. Per-layer limit
 ## How this repo works
 
 It never touches app tables itself — every read and write goes through `foodies_core` (installed from
-`git+https://github.com/Mateeb11/foodies-core@v0.1.1`). The only direct database connection is ADK's own
+`git+https://github.com/Mateeb11/foodies-core@v0.1.2`). The only direct database connection is ADK's own
 session store: `DatabaseSessionService` over asyncpg with `search_path=adk` (passed as a server setting,
 which the Supabase session pooler honours), so ADK's tables are created in schema `adk`, never `public`.
 Deleting a conversation also deletes its ADK session.

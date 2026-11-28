@@ -417,7 +417,7 @@ dev = [
 requires-dist = [
     { name = "asyncpg", specifier = "==0.32.0" },
     { name = "fastapi", specifier = "==0.165.0" },
-    { name = "foodies-core", git = "https://github.com/Mateeb11/foodies-core?tag=v0.1.1" },
+    { name = "foodies-core", git = "https://github.com/Mateeb11/foodies-core?tag=v0.1.2" },
     { name = "google-adk", extras = ["db"], specifier = "==2.15.1" },
     { name = "httpx" },
     { name = "litellm", specifier = "==1.111.0" },
@@ -435,8 +435,8 @@ dev = [
 
 [[package]]
 name = "foodies-core"
-version = "0.1.1"
-source = { git = "https://github.com/Mateeb11/foodies-core?tag=v0.1.1#39de29c3f3bd4aea5ddeb9ab329a8a0f08bd9255" }
+version = "0.1.2"
+source = { git = "https://github.com/Mateeb11/foodies-core?tag=v0.1.2#2705dc3f045d9b77e837111a939df3761e954671" }
 dependencies = [
     { name = "pydantic" },
     { name = "supabase" },

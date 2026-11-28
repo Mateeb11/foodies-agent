@@ -20,7 +20,7 @@ dependencies = [
 dev = ["pytest", "pytest-asyncio", "ruff"]
 
 [tool.uv.sources]
-foodies-core = { git = "https://github.com/Mateeb11/foodies-core", tag = "v0.1.1" }
+foodies-core = { git = "https://github.com/Mateeb11/foodies-core", tag = "v0.1.2" }
 
 [build-system]
 requires = ["hatchling"]
