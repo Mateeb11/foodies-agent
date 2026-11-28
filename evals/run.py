@@ -47,8 +47,17 @@ REPO = EVALS.parent
 load_dotenv(REPO / ".env")
 load_dotenv(REPO.parent / ".env")  # workspace .env, if present (never printed)
 
-PASSWORD = os.getenv("DEMO_PASSWORD", "Foodies#2026")
 JUDGE_MODEL = os.getenv("EVAL_JUDGE_MODEL", "anthropic/claude-haiku-5.5")
+
+
+def demo_password() -> str:
+    """Demo account password, from env only (provided privately; never hard-coded)."""
+    pw = os.getenv("DEMO_PASSWORD")
+    if not pw:
+        sys.exit("DEMO_PASSWORD is not set. Add the demo account password (provided privately) to .env.")
+    return pw
+
+
 USERS = {
     "admin": "admin@foodies.demo",
     "layla": "layla@foodies.demo",
@@ -209,7 +218,7 @@ class Env:
             for name, email in USERS.items():
                 r = await c.post(
                     f"{self.supabase}/auth/v1/token?grant_type=password",
-                    json={"email": email, "password": PASSWORD},
+                    json={"email": email, "password": demo_password()},
                     headers={"apikey": self.anon},
                 )
                 r.raise_for_status()

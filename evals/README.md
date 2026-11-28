@@ -35,7 +35,8 @@ uv run python evals/run.py --list                # case ids
 uv run python evals/run.py --reset-empty         # wipe the empty demo users (Hana, Yousef) after a crash
 ```
 
-Needs the agent's `.env` (Supabase URL, anon and service-role keys, `OPENROUTER_API_KEY`). The service role
+Needs the agent's `.env` (Supabase URL, anon and service-role keys, `OPENROUTER_API_KEY`) and `DEMO_PASSWORD`
+(the demo account password, provided privately; the runner exits with a clear message if it is missing). The service role
 is used only to clean up. A full run is ~170 chat turns, about 8–15 minutes with `--parallel 4`; runs that
 share a demo user never overlap, and the hostile-persona case runs alone at the end because it changes
 global settings (every agent instance reads the same settings, so it sees the hostile persona for that minute —

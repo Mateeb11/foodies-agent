@@ -200,7 +200,8 @@ uv run pytest                     # unit tests (no network)
 uv run python scripts/smoke.py    # live conversation against the real model + database
 ```
 
-The smoke script signs in as demo users and checks that a recommendation at a second restaurant cites the
+The smoke script and the evals sign in as demo users with `DEMO_PASSWORD` from the environment (the password is
+provided privately; nothing is hard-coded). The smoke script checks that a recommendation at a second restaurant cites the
 cross-restaurant reason, that "what's the weather" is refused, and that a changed preference supersedes
 the old one. It cleans up after itself (`--keep` to keep the conversations).
 

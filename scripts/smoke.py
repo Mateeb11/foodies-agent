@@ -25,13 +25,21 @@ import httpx
 from dotenv import load_dotenv
 
 load_dotenv(".env")
-PASSWORD = os.getenv("DEMO_PASSWORD", "Foodies#2026")
+load_dotenv("../.env")  # workspace .env, if present (never printed)
+
+
+def demo_password() -> str:
+    """Demo account password, from env only (provided privately; never hard-coded)."""
+    pw = os.getenv("DEMO_PASSWORD")
+    if not pw:
+        sys.exit("DEMO_PASSWORD is not set. Add the demo account password (provided privately) to .env.")
+    return pw
 
 
 async def sign_in(email: str) -> str:
     url = os.environ["SUPABASE_URL"].rstrip("/") + "/auth/v1/token?grant_type=password"
     async with httpx.AsyncClient(timeout=20) as c:
-        r = await c.post(url, json={"email": email, "password": PASSWORD},
+        r = await c.post(url, json={"email": email, "password": demo_password()},
                          headers={"apikey": os.environ["SUPABASE_ANON_KEY"]})
         r.raise_for_status()
         return r.json()["access_token"]
