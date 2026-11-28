@@ -302,7 +302,9 @@ async def remember_preference(
         kind: one of "allergy", "diet", "like", "dislike", "cuisine", "spice", "budget".
         subject: what it is about: allergen ("peanut", "gluten"), diet ("vegetarian"), ingredient or dish
             ("chicken", "mushroom"), cuisine ("indian"); use "spice" for spice and "budget" for budget.
-        strength: -2..2 (2 love, 1 like, -1 dislike, -2 never). Allergies are -2, diets 2.
+        strength: -2..2 (2 love, 1 like, -1 dislike, -2 never). Allergies are -2, diets 2. When the user
+            comes around on something they disliked ("I'm fine with mushrooms now"), save kind "like"; it
+            replaces the dislike.
         value: spice level "0".."3" for kind spice; max SAR per main for kind budget; otherwise empty.
         evidence: the user's words, quoted briefly.
     """
