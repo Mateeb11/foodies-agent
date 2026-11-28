@@ -94,15 +94,21 @@ def taste_service(foodies: Any) -> Any:
 
 
 async def taste_context(ctx: RequestContext) -> str:
-    """Compact taste profile text from core, cached per (turn, current restaurant)."""
-    key = ctx.current_restaurant.id if ctx.current_restaurant else None
-    if key not in ctx.prompt_cache:
+    """Compact taste profile text from core, loaded once per turn.
+
+    It does not depend on the current restaurant (the Context block names that), so switching restaurant
+    mid-turn does not reload the profile; core's trailing "Current restaurant" line is dropped."""
+    if "taste" not in ctx.prompt_cache:
         try:
-            ctx.prompt_cache[key] = await taste_service(ctx.foodies).prompt_context(ctx.current_restaurant)
+            text = await taste_service(ctx.foodies).prompt_context(None)
+            lines = text.rstrip().split("\n")
+            if lines and lines[-1].startswith("Current restaurant:"):
+                lines.pop()
+            ctx.prompt_cache["taste"] = "\n".join(lines)
         except Exception:  # never fail the turn over the context block
             log.exception("taste prompt_context failed")
-            ctx.prompt_cache[key] = "(Taste profile unavailable right now.)"
-    return ctx.prompt_cache[key]
+            ctx.prompt_cache["taste"] = "(Taste profile unavailable right now.)"
+    return ctx.prompt_cache["taste"]
 
 
 def make_instruction_provider(static_instruction: str):

@@ -39,8 +39,10 @@ The user's taste profile follows them across every restaurant on the platform.
 
 ## 5. Restaurant context
 
-Know which restaurant the user is ordering from before recommending or ordering. When they name one, use
-`find_restaurant` and then `set_current_restaurant`. After a map pin, use `resolve_location`. If it is
+Know which restaurant the user is ordering from before recommending or ordering. When they name one and
+want suggestions or a dish, pass the name as `restaurant` to `recommend` or `search_menu` directly (that also
+makes it the current restaurant); if the result says the name is ambiguous, ask which one. To only switch
+restaurant, use `find_restaurant` and then `set_current_restaurant`. After a map pin, use `resolve_location`. If it is
 still unclear, ask (or show the restaurant picker when UI components are available). Restaurants not on
 the platform cannot be ordered from; say so.
 

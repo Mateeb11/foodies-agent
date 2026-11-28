@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from collections.abc import AsyncIterator
 from typing import Any, Literal
 from uuid import UUID
@@ -27,6 +28,10 @@ log = logging.getLogger(__name__)
 
 PING_EVERY_S = 15
 _DONE = object()
+# At most this many model turns run at once; later ones wait (with keep-alive pings) instead of piling up
+# LLM streams and tool calls on a 512 MB / 0.1 CPU instance.
+MAX_CONCURRENT_TURNS = int(os.getenv("MAX_CONCURRENT_TURNS", "4"))
+_turns = asyncio.Semaphore(MAX_CONCURRENT_TURNS)
 
 
 class Location(BaseModel):
@@ -70,13 +75,16 @@ async def prepare(req: ChatRequest, user: CurrentUser) -> tuple[RequestContext, 
     current = picked
     if current is None and conv.current_restaurant_id:
         current = await f.restaurants.get(conv.current_restaurant_id)
-    await f.conversations.log_user_message(conv.id, req.message)
 
-    settings = await get_settings()
-    try:
-        display_name = (await f.profiles.me()).display_name
-    except Exception:
-        display_name = ""
+    async def name() -> str:
+        try:
+            return (await f.profiles.me()).display_name
+        except Exception:
+            return ""
+
+    # Independent: log the message, read the (cached) settings and the display name concurrently.
+    _, settings, display_name = await asyncio.gather(
+        f.conversations.log_user_message(conv.id, req.message), get_settings(), name())
     ctx = RequestContext(
         user=user, foodies=f, conversation_id=conv.id, settings=settings, current_restaurant=current,
         location=req.location.model_dump() if req.location else None, locale=req.locale,
@@ -153,8 +161,9 @@ async def stream(ctx: RequestContext, text: str) -> AsyncIterator[str]:
 
     async def produce() -> None:
         try:
-            async for frame in run_turn(ctx, text):
-                await queue.put(frame)
+            async with _turns:
+                async for frame in run_turn(ctx, text):
+                    await queue.put(frame)
         except Exception:
             log.exception("chat stream failed")
             await queue.put(sse("error", {"code": "internal_error", "message": "Something went wrong."}))

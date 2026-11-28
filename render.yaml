@@ -10,6 +10,12 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8
+      # Fewer glibc malloc arenas: less native-memory fragmentation on the 512 MB instance.
+      - key: MALLOC_ARENA_MAX
+        value: "2"
+      # Use LiteLLM's bundled model price map instead of downloading it at every start.
+      - key: LITELLM_LOCAL_MODEL_COST_MAP
+        value: "True"
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_ANON_KEY

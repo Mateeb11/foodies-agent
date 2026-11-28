@@ -9,11 +9,13 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import time
 from dataclasses import dataclass
 from typing import Any
 
+import httpx
 from google.adk.agents import LlmAgent
 from google.adk.runners import Runner
 from google.adk.sessions import BaseSessionService, InMemorySessionService
@@ -37,12 +39,50 @@ APP_NAME = "foodies"
 # ---------------------------------------------------------------- core facades
 
 _service_facade: Any = None
+_http: httpx.AsyncClient | None = None
 
 
+@functools.cache
 def core_config():
     from foodies_core import CoreConfig
 
     return CoreConfig.from_env()
+
+
+def http_client() -> httpx.AsyncClient:
+    """One pooled HTTP/2 client for every Supabase request.
+
+    Building a Supabase client per request (as `Foodies.for_user` does) creates two httpx clients, each with
+    its own TLS context and connection pool, and never closes them. On a 512 MB / 0.1 CPU instance that
+    cost ~0.3 s per request and leaked enough native memory to hit the limit under load.
+    """
+    global _http
+    if _http is None:
+        _http = httpx.AsyncClient(
+            http2=True, follow_redirects=True, timeout=httpx.Timeout(30.0, connect=10.0),
+            limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+        )
+    return _http
+
+
+async def close_http_client() -> None:
+    global _http
+    if _http is not None:
+        await _http.aclose()
+        _http = None
+
+
+def _supabase(key: str, jwt: str | None = None) -> Any:
+    """A Supabase client that sends requests through the shared HTTP client (cheap to build per request)."""
+    from supabase import AsyncClient, AsyncClientOptions
+
+    headers = {"Authorization": f"Bearer {jwt}"} if jwt else {}
+    options = AsyncClientOptions(headers=headers, auto_refresh_token=False, persist_session=False,
+                                 httpx_client=http_client())
+    client = AsyncClient(core_config().supabase_url, key, options)
+    if jwt:
+        client.postgrest.auth(jwt)  # every query runs as the user (RLS)
+    return client
 
 
 async def service_facade() -> Any:
@@ -50,15 +90,21 @@ async def service_facade() -> Any:
     global _service_facade
     if _service_facade is None:
         from foodies_core import Foodies
+        from foodies_core.supabase_repo import SupabaseRepositories
 
-        _service_facade = await Foodies.for_service(core_config())
+        cfg = core_config()
+        if not cfg.service_role_key:
+            raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY is required for the service facade")
+        _service_facade = Foodies(SupabaseRepositories(_supabase(cfg.service_role_key)), None)
     return _service_facade
 
 
 async def user_facade(user: Any) -> Any:
+    """Core facade bound to the user's JWT (same as `Foodies.for_user`, minus the per-request HTTP client)."""
     from foodies_core import Foodies
+    from foodies_core.supabase_repo import SupabaseRepositories
 
-    return await Foodies.for_user(core_config(), user.jwt, user_id=user.id)
+    return Foodies(SupabaseRepositories(_supabase(core_config().anon_key, user.jwt)), user.id)
 
 
 # ---------------------------------------------------------------- settings (30 s cache)

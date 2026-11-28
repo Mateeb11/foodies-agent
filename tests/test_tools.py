@@ -1,9 +1,10 @@
 import inspect
+from types import SimpleNamespace as NS
 from uuid import uuid4
 
 from foodies_agent import tools
 from foodies_agent.context import set_context
-from tests.fakes import TANDOOR, make_ctx, pref, settings
+from tests.fakes import SPICE_ROUTE, TANDOOR, make_ctx, pref, settings
 
 
 async def test_tools_need_a_current_restaurant():
@@ -102,3 +103,28 @@ async def test_propose_order_replaces_the_earlier_draft_in_the_conversation():
     rows = {str(r.id): r for r in ctx.foodies.orders.rows}
     assert rows[first["order_id"]].lifecycle == "cancelled"
     assert rows[second["order_id"]].lifecycle == "draft" and other.lifecycle == "draft"
+
+
+async def test_naming_a_restaurant_in_recommend_sets_it_in_one_step():
+    ctx = make_ctx(current=None)
+    set_context(ctx)
+    res = await tools.recommend(request="", restaurant="Tandoor House")
+    assert res["ok"] and res["restaurant"] == "Tandoor House"
+    assert ctx.current_restaurant.id == TANDOOR.id
+    assert ctx.foodies.conversations.current[ctx.conversation_id] == TANDOOR.id
+    menu = await tools.search_menu(restaurant=str(TANDOOR.id))
+    assert menu["ok"] and menu["restaurant"] == "Tandoor House"
+
+
+async def test_unknown_or_ambiguous_restaurant_name_is_reported():
+    ctx = make_ctx(current=None)
+    set_context(ctx)
+    assert await tools.recommend(restaurant="Burger Palace") == {"ok": False, "error": "restaurant_not_found"}
+
+    async def two(query, limit=3):
+        return [NS(**vars(TANDOOR), score=1.0), NS(**vars(SPICE_ROUTE), score=1.0)]
+
+    ctx.foodies.restaurants.find = two
+    res = await tools.recommend(restaurant="indian")
+    assert res["error"] == "restaurant_ambiguous" and len(res["matches"]) == 2
+    assert ctx.current_restaurant is None

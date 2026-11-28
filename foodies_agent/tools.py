@@ -31,7 +31,11 @@ class OrderItem(BaseModel):
 
 
 class ToolError(Exception):
-    """A tool-level failure reported back to the model as `{"ok": false, "error": code}`."""
+    """A tool-level failure reported back to the model as `{"ok": false, "error": code, **extra}`."""
+
+    def __init__(self, code: str, **extra: Any):
+        super().__init__(code)
+        self.extra = extra
 
 
 def _tool(fn):
@@ -42,7 +46,7 @@ def _tool(fn):
         try:
             return {"ok": True, **(await fn(*args, **kwargs))}
         except ToolError as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": str(exc), **exc.extra}
         except Exception as exc:  # core FoodiesError and anything unexpected
             code = getattr(exc, "code", None)
             if code is None:
@@ -70,6 +74,43 @@ def _restaurant(ctx: RequestContext) -> Any:
     if ctx.current_restaurant is None:
         raise ToolError("no_restaurant")
     return ctx.current_restaurant
+
+
+def _match_view(m: Any) -> dict:
+    return {"id": str(m.id), "name": m.name, "name_ar": m.name_ar, "cuisine": m.cuisine,
+            "district": m.district, "score": round(float(getattr(m, "score", 1.0)), 2)}
+
+
+async def _switch_restaurant(ctx: RequestContext, restaurant: Any) -> None:
+    if ctx.current_restaurant is None or ctx.current_restaurant.id != restaurant.id:
+        await ctx.foodies.conversations.set_current_restaurant(ctx.conversation_id, restaurant.id)
+        ctx.current_restaurant = restaurant
+
+
+async def _restaurant_for(ctx: RequestContext, ref: str | None) -> Any:
+    """The restaurant a tool works on: `ref` (a name or id the user gave), else the current one.
+
+    A named restaurant becomes the conversation's current restaurant, so naming one costs no extra
+    find_restaurant / set_current_restaurant round trips. An unclear name returns the candidates."""
+    ref = (ref or "").strip()
+    if not ref:
+        return _restaurant(ctx)
+    try:
+        rid = UUID(ref)
+    except ValueError:
+        rid = None
+    if rid is not None:
+        restaurant = await ctx.foodies.restaurants.get(rid)
+    else:
+        matches = await ctx.foodies.restaurants.find(ref)
+        if not matches:
+            raise ToolError("restaurant_not_found")
+        top = matches[0]
+        if len(matches) > 1 and matches[1].score > top.score - 0.1:
+            raise ToolError("restaurant_ambiguous", matches=[_match_view(m) for m in matches])
+        restaurant = top
+    await _switch_restaurant(ctx, restaurant)
+    return restaurant
 
 
 def _order_view(order: Any) -> dict:
@@ -105,11 +146,7 @@ async def find_restaurant(query: str) -> dict:
         query: what the user called the restaurant, e.g. "spice route" or "سبايس روت" or "sushi".
     """
     matches = await get_context().foodies.restaurants.find(query)
-    return {"matches": [
-        {"id": str(m.id), "name": m.name, "name_ar": m.name_ar, "cuisine": m.cuisine,
-         "district": m.district, "score": round(float(getattr(m, "score", 1.0)), 2)}
-        for m in matches
-    ]}
+    return {"matches": [_match_view(m) for m in matches]}
 
 
 @_tool
@@ -122,8 +159,7 @@ async def set_current_restaurant(restaurant_id: str) -> dict:
     ctx = get_context()
     rid = _uuid(restaurant_id, "restaurant_id")
     restaurant = await ctx.foodies.restaurants.get(rid)
-    await ctx.foodies.conversations.set_current_restaurant(ctx.conversation_id, rid)
-    ctx.current_restaurant = restaurant
+    await _switch_restaurant(ctx, restaurant)
     return {"restaurant": {"id": str(restaurant.id), "name": restaurant.name, "cuisine": restaurant.cuisine}}
 
 
@@ -149,6 +185,7 @@ async def search_menu(
     category: str | None = None,
     max_price: float | None = None,
     vegetarian_only: bool = False,
+    restaurant: str | None = None,
 ) -> dict:
     """Search the current restaurant's menu. Items that conflict with the user's allergies, diet or strong
     dislikes are already removed.
@@ -158,9 +195,12 @@ async def search_menu(
         category: optional category filter, e.g. "main", "side", "drink", "dessert".
         max_price: optional maximum price in SAR.
         vegetarian_only: only vegetarian items.
+        restaurant: optional restaurant name or id the user just named (e.g. "Tandoor House"); it becomes
+            the current restaurant, so no find_restaurant / set_current_restaurant call is needed first.
+            Leave empty to use the current restaurant.
     """
     ctx = get_context()
-    restaurant = _restaurant(ctx)
+    restaurant = await _restaurant_for(ctx, restaurant)
     constraints = await ctx.foodies.preferences.constraints()
     items = await ctx.foodies.menu.search(
         restaurant.id, query=query, category=category,
@@ -201,6 +241,7 @@ async def recommend(
     category: str | None = None,
     max_price: float | None = None,
     limit: int = 5,
+    restaurant: str | None = None,
 ) -> dict:
     """Personalised picks at the current restaurant, ranked using the user's preferences, allergies, past
     orders and ratings at ANY restaurant. Each candidate has a one-line `reason` to tell the user; `hidden`
@@ -211,9 +252,12 @@ async def recommend(
         category: optional category filter, e.g. "main", "dessert", "drink".
         max_price: optional maximum price in SAR.
         limit: number of picks (1-8).
+        restaurant: optional restaurant name or id the user just named (e.g. "Tandoor House"); it becomes
+            the current restaurant, so no find_restaurant / set_current_restaurant call is needed first.
+            Leave empty to use the current restaurant.
     """
     ctx = get_context()
-    restaurant = _restaurant(ctx)
+    restaurant = await _restaurant_for(ctx, restaurant)
     rec = await ctx.foodies.recommendations.recommend(
         restaurant.id, query=request, category=category,
         max_price=Decimal(str(max_price)) if max_price is not None else None,

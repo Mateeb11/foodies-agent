@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from contextlib import asynccontextmanager
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
@@ -17,7 +18,7 @@ from foodies_core.errors import FoodiesError
 from pydantic import BaseModel, Field
 
 from foodies_agent import chat
-from foodies_agent.agent import APP_NAME, invalidate_settings, session_service, user_facade
+from foodies_agent.agent import APP_NAME, close_http_client, invalidate_settings, session_service, user_facade
 from foodies_agent.auth import Admin, AuthError, User
 from foodies_agent.config import ENV
 from foodies_agent.instructions import taste_service
@@ -28,7 +29,15 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(messag
 for _noisy in ("LiteLLM", "httpx"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 
-app = FastAPI(title="Foodies agent", version="0.1.0")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    yield
+    await close_http_client()
+
+
+app = FastAPI(title="Foodies agent", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ENV.allowed_origins,

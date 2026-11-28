@@ -32,8 +32,8 @@ class RequestContext:
     locale: str = "en"
     display_name: str = ""
     conversation_title: str = ""
-    # Cache for the dynamic part of the prompt (keyed by current restaurant id) so the model's
-    # several calls within one turn do not reload the taste profile every time.
+    # Cache for the taste-profile part of the prompt, so the model's several calls within one turn do not
+    # reload it every time (cleared when a tool changes the profile).
     prompt_cache: dict[Any, str] = field(default_factory=dict)
 
 
