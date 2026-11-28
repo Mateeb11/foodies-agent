@@ -64,15 +64,20 @@ rows and recommendations at most 8.
 | `find_restaurant(query)` | `restaurants.find` | matches with id, name, cuisine, score |
 | `set_current_restaurant(restaurant_id)` | `conversations.set_current_restaurant` | restaurant (+ SSE `restaurant`) |
 | `resolve_location()` | `restaurants.resolve_location` (pin from context) | restaurant you are inside + nearby |
-| `search_menu(query, category, max_price, vegetarian_only)` | `menu.search` with the user's constraints | ≤ 12 items |
+| `search_menu(query, category, max_price, vegetarian_only, restaurant)` | `menu.search` with the user's constraints | ≤ 12 items |
 | `get_menu_item(item_id)` | `menu.get` | one item with ingredients/allergens |
-| `recommend(request, category, max_price, limit)` | `recommendations.recommend` | candidates with a one-line `reason`, hidden groups |
+| `recommend(request, category, max_price, limit, restaurant)` | `recommendations.recommend` | candidates with a one-line `reason`, hidden groups |
 | `remember_preference(kind, subject, strength, value, evidence)` | `preferences.remember_change` | preference, `superseded` |
 | `forget_preference(kind, subject)` | `preferences.forget_by_subject` | retracted preference |
 | `get_taste_profile()` | `taste.profile` | preferences, top affinities, recent ratings |
 | `propose_order(items)` | `orders.propose` | draft order summary |
 | `get_order(order_id)` / `cancel_order(order_id)` | `orders.get` / `orders.cancel` | order summary |
 | `confirm_order(order_id)` | `orders.confirm` | only registered when GenUI is **off** (with GenUI the user taps Confirm) |
+
+`recommend` and `search_menu` take an optional `restaurant` (name or id): a restaurant the user just named
+becomes the current one inside the same call, so "I'm at Tandoor House, what should I get?" needs one tool
+round trip instead of three (`find_restaurant` → `set_current_restaurant` → `recommend`). An unclear name
+returns `restaurant_ambiguous` with the candidates.
 
 Recommendation reasons ("You rated the Butter Chicken at Spice Route 5★ — this is the closest match here")
 are computed deterministically in core; the model only relays (and translates) them.
@@ -161,6 +166,8 @@ violations in 42 turns. Run it with `uv run python evals/run.py`; see [`evals/RE
 | `SUPABASE_DB_URL` | ADK sessions (session pooler, port 5432); empty = in-memory sessions |
 | `OPENROUTER_API_KEY` | platform key for the default provider |
 | `ALLOWED_ORIGINS` | comma-separated CORS origins |
+| `MAX_CONCURRENT_TURNS` | model turns run at once (default 4); later ones wait with keep-alive pings |
+| `MALLOC_ARENA_MAX=2`, `LITELLM_LOCAL_MODEL_COST_MAP=True` | set on Render: less native-memory fragmentation; no model-price download at start |
 
 ## Deploy on Render
 
@@ -170,9 +177,47 @@ environment variables above in the dashboard (`ALLOWED_ORIGINS` must include the
 tier sleeps when idle; the first request can take about 50 s. Live: https://foodies-agent.onrender.com
 (region Frankfurt, next to the Supabase project).
 
+## Performance
+
+Measured on the deployed free instance (512 MB, 0.1 CPU, Frankfurt) as an empty user, turn
+"I'm at Tandoor House, what should I get?", time from request to the final `message` event.
+
+| | Before | After |
+|---|---|---|
+| LLM round trips | 4 (`find_restaurant` → `set_current_restaurant` → `recommend` → answer) | 2 (`recommend(restaurant=…)` → answer) |
+| Warm turn (first text / done) | ~8–9 s / 9.6–10.6 s | ~4 s / 4.7–5.8 s |
+| First turn after a deploy | 23.9 s (6.4 s before the model even ran) | 9.8 s (startup warm-up) |
+| Parallel turns | 502s during the eval run (instance at its 512 MB limit, restarted) | 3 × 4 parallel: all 200, 6.5–9 s; 2 × 8 parallel: all 200, 6.6–15.5 s (4 run, 4 queue) |
+| Memory (Render metric) | ~475 MB after light use, climbing to the 512 MiB limit (537 MB) under load | 350 MB after warm-up, flat at 411–414 MB after 20 parallel turns + 450 REST calls |
+
+Where the time went (warm, before): ~0.8 s before the model ran (token check, building a Supabase client,
+4 sequential queries); each model call to `google/gemini-3.8-flash` (OpenRouter, reasoning effort low) about
+1.5–2 s to first token; tools 0.1–0.2 s each; ADK session writes small next to the model. So the model
+round trips dominate; tool and database work is under 15 %.
+
+The 502s: Render's memory metric for the instance rose from 480 MB to the 512 MiB limit during the eval run
+and stayed pinned there for 5 minutes; requests stalled, the health check timed out (Render event
+`server_failed: HTTP health check failed (timed out after 5 seconds)`) and the instance was restarted, which
+takes ~45 s on 0.1 CPU. Every request built a new Supabase client, which creates two httpx clients (each with
+its own TLS context and connection pool) and never closes them: ~70 TLS contexts were alive at a time under
+load, native memory that Python's GC frees late and glibc rarely returns.
+
+What changed:
+- One shared HTTP/2 client for all Supabase requests (`agent.http_client()`); the per-request core facade
+  is now only a few Python objects.
+- `recommend` / `search_menu` accept the restaurant name, removing two model round trips; the policy says so.
+- The taste-profile part of the prompt is loaded once per turn (not again after a restaurant switch).
+- `prepare` runs the message log, settings and profile reads concurrently.
+- At most 4 model turns run at once (`MAX_CONCURRENT_TURNS`); more wait instead of piling up memory.
+- `MALLOC_ARENA_MAX=2` and `LITELLM_LOCAL_MODEL_COST_MAP=True` on Render.
+- Settings, model client, JWKS keys and the session pool are warmed up in the background at startup.
+
+Not changed: reasoning effort is already `low` (the lowest the settings allow). In a quick test OpenRouter's
+`minimal` effort cut first-token time from ~1.8–2.9 s to ~1.5 s per call, but it needs a settings/DB change.
+
 ## Known limitations
 
-- One Supabase client per request (simple; fine at this scale, not for high traffic).
+- One process on a 512 MB instance: LiteLLM + ADK alone use ~370 MB, so there is little headroom.
 - Long conversations replay the whole ADK session; no event compaction yet.
 - Settings and the agent are cached per process; with several instances an admin change takes up to 30 s
   to reach each one.
