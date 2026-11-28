@@ -1,0 +1,29 @@
+# Run the whole Foodies app locally: agent + web + docs, against the hosted Supabase project.
+# Clone the repos side by side (foodies-agent, foodies-web, foodies-docs in one folder), then from here:
+#   cp .env.example .env   # fill in the values
+#   docker compose up --build
+# Web http://localhost:8081 · Agent http://localhost:8080/health · Docs http://localhost:3001
+services:
+  agent:
+    build: .
+    env_file: .env
+    environment:
+      PORT: "8080"
+      # The browser calls the agent from the web container's origin.
+      ALLOWED_ORIGINS: http://localhost:8081
+    ports: ["8080:8080"]
+
+  web:
+    build:
+      context: ../foodies-web
+      args:
+        # Vite inlines these at build time; the browser reaches the agent through the published port.
+        VITE_AGENT_URL: http://localhost:8080
+        VITE_SUPABASE_URL: ${SUPABASE_URL:?set SUPABASE_URL in .env}
+        VITE_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:?set SUPABASE_ANON_KEY in .env}
+    ports: ["8081:8080"]
+    depends_on: [agent]
+
+  docs:
+    build: ../foodies-docs
+    ports: ["3001:3000"]

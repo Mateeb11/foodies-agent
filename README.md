@@ -205,6 +205,32 @@ provided privately; nothing is hard-coded). The smoke script checks that a recom
 cross-restaurant reason, that "what's the weather" is refused, and that a changed preference supersedes
 the old one. It cleans up after itself (`--keep` to keep the conversations).
 
+## Run with Docker
+
+```sh
+docker build -t foodies-agent .
+docker run --rm -p 8080:8080 --env-file .env foodies-agent   # http://localhost:8080/health
+```
+
+Two stages on `python:3.12-slim`: uv installs the locked dependencies (including foodies-core from its git tag)
+into a virtualenv, and the runtime image runs only that virtualenv as a non-root user. Everything is configured
+through runtime environment variables (the table below; nothing is baked into the image). `PORT` defaults to
+`8080`; `MALLOC_ARENA_MAX=2` and `LITELLM_LOCAL_MODEL_COST_MAP=True` are preset. The image has a health check on
+`/health`. Render still deploys natively from `render.yaml`; the Dockerfile is an extra way to run it.
+
+**Everything together.** Clone `foodies-agent`, `foodies-web` and `foodies-docs` side by side in one folder,
+fill in `.env` here (`cp .env.example .env`), then:
+
+```sh
+docker compose up --build    # web http://localhost:8081 · agent http://localhost:8080 · docs http://localhost:3001
+docker compose down
+```
+
+`compose.yaml` builds the agent from this repo and the web app and docs from `../foodies-web` and
+`../foodies-docs`. All three point at the hosted Supabase project from `.env`: the web image is built with
+`SUPABASE_URL` / `SUPABASE_ANON_KEY` and `VITE_AGENT_URL=http://localhost:8080`, and the agent gets
+`ALLOWED_ORIGINS=http://localhost:8081` so the browser can call it.
+
 ## Evaluation
 
 `evals/` holds an end-to-end eval suite. It has real conversations over HTTP against the real model,

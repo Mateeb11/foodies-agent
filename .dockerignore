@@ -1,0 +1,17 @@
+# Keep secrets and local state out of the build context
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.git
+.venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.DS_Store
+.claude
+evals
+tests
+scripts
